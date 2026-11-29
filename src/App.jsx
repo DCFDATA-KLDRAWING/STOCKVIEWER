@@ -7,6 +7,128 @@ import InventoryAnalysisModal from './components/InventoryAnalysisModal';
 import DcfValuationModal from './components/DcfValuationModal';
 import RevenueRankingModal from './components/RevenueRankingModal';
 
+// ==============================================================================
+// 🌟 五組三線核心計算模組（直接內嵌，避免跨檔案 import 遺失造成編譯失敗）
+// ==============================================================================
+const DEFAULT_FIVE_BANDS_CONFIG = [
+  { index: 0, key: 'BIAS_110', title: '1. 啟動', basePeriod: 110, dynamicSmooth: 2, fastEMA: 5, slowEMA: 13 },
+  { index: 1, key: 'BIAS_220', title: '2. 蓄勢', basePeriod: 220, dynamicSmooth: 2, fastEMA: 12, slowEMA: 28 },
+  { index: 2, key: 'BIAS_330', title: '3. 波段', basePeriod: 330, dynamicSmooth: 2, fastEMA: 24, slowEMA: 60 },
+  { index: 3, key: 'BIAS_440', title: '4. 布局', basePeriod: 440, dynamicSmooth: 2, fastEMA: 48, slowEMA: 120 },
+  { index: 4, key: 'BIAS_660', title: '5. 自在', basePeriod: 660, dynamicSmooth: 2, fastEMA: 96, slowEMA: 240 },
+];
+
+const STOCK_SCALE_PRESETS = {
+  '3017': [
+    { min: -43, mid: 17, max: 77 },
+    { min: -45, mid: 40, max: 125 },
+    { min: -31, mid: 91, max: 213 },
+    { min: 33,  mid: 252, max: 471 },
+    { min: 33,  mid: 545, max: 1057 },
+  ],
+  '6257': [
+    { min: -42, mid: 10, max: 62 },
+    { min: -32, mid: 36, max: 104 },
+    { min: -15, mid: 76, max: 167 },
+    { min: 6,   mid: 141, max: 276 },
+    { min: 12,  mid: 230, max: 450 },
+  ],
+  '6274': [
+    { min: -56, mid: 47, max: 150 },
+    { min: -45, mid: 93, max: 231 },
+    { min: -21, mid: 188, max: 397 },
+    { min: 11,  mid: 404, max: 797 },
+    { min: 10,  mid: 649, max: 1288 },
+  ],
+  '2330': [
+    { min: -25, mid: 5,  max: 35 },
+    { min: -31, mid: 14, max: 59 },
+    { min: -34, mid: 28, max: 90 },
+    { min: -5,  mid: 92, max: 189 },
+    { min: 50,  mid: 203, max: 356 },
+  ],
+};
+
+function calculateBandEMA(arr, period) {
+  if (!Array.isArray(arr) || period <= 0) return [];
+  const out = [];
+  const k = 2 / (period + 1);
+  let prev = null;
+  for (const x of arr) {
+    const v = Number(x);
+    if (!Number.isFinite(v)) {
+      out.push(prev);
+      continue;
+    }
+    prev = prev === null ? v : v * k + prev * (1 - k);
+    out.push(Number(prev.toFixed(2)));
+  }
+  return out;
+}
+
+function getScaleForStock(stockCode, groupIndex, rawBiasArray = []) {
+  const code = String(stockCode || '').trim();
+  if (STOCK_SCALE_PRESETS[code] && STOCK_SCALE_PRESETS[code][groupIndex]) {
+    return STOCK_SCALE_PRESETS[code][groupIndex];
+  }
+  const valid = rawBiasArray.filter(Number.isFinite);
+  const maxVal = valid.length ? Math.max(...valid) : 50;
+  const minVal = valid.length ? Math.min(...valid) : -30;
+  return {
+    max: Math.ceil(maxVal * 1.15),
+    mid: Number(((maxVal + minVal) / 2).toFixed(0)),
+    min: Math.floor(minVal * 1.15),
+  };
+}
+
+function calculateFiveBands(bars, customConfigs = DEFAULT_FIVE_BANDS_CONFIG, stockCode = '3017') {
+  if (!Array.isArray(bars) || bars.length === 0) {
+    return { mainMAs: { ma9: [], ma22: [], ma220: [] }, panels: [] };
+  }
+  const closes = bars.map(b => Number(b.close));
+
+  const panels = customConfigs.map((cfg, idx) => {
+    const baseMA = calculateBandEMA(closes, cfg.basePeriod);
+    const rawBias = closes.map((c, i) => {
+      const ma = baseMA[i] || c;
+      return ((c - ma) / ma) * 100;
+    });
+
+    const scale = getScaleForStock(stockCode, idx, rawBias);
+    const targetUp = scale.max - scale.mid;
+    const targetDown = scale.mid - scale.min;
+
+    const dynamicSmoothed = calculateBandEMA(rawBias, cfg.dynamicSmooth || 2);
+    const maxRaw = Math.max(...dynamicSmoothed.map(Math.abs).filter(Number.isFinite)) || 50;
+
+    const dynamic = dynamicSmoothed.map(v => {
+      const ratio = v / (maxRaw * 1.05);
+      const mapped = scale.mid + (v >= 0 ? ratio * targetUp : ratio * targetDown);
+      return Number(mapped.toFixed(2));
+    });
+
+    const momentum = calculateBandEMA(dynamic, cfg.fastEMA).map(v => Number(v.toFixed(2)));
+    const trend = calculateBandEMA(dynamic, cfg.slowEMA).map(v => Number(v.toFixed(2)));
+
+    return {
+      key: cfg.key,
+      title: cfg.title,
+      scale,
+      params: {
+        basePeriod: cfg.basePeriod,
+        dynamicSmooth: cfg.dynamicSmooth,
+        fastEMA: cfg.fastEMA,
+        slowEMA: cfg.slowEMA,
+      },
+      dynamic,
+      momentum,
+      trend,
+    };
+  });
+
+  return { panels };
+}
+
 
 // === Firebase 初始化設定 ===
 let app, auth, db, appId;
