@@ -6,6 +6,7 @@ import ChipChart from './components/ChipChart';
 import InventoryAnalysisModal from './components/InventoryAnalysisModal';
 import DcfValuationModal from './components/DcfValuationModal';
 import RevenueRankingModal from './components/RevenueRankingModal';
+import { calculateFiveBands, DEFAULT_FIVE_BANDS_CONFIG, STOCK_SCALE_PRESETS } from './ZhouFiveBandsModule';
 
 // === Firebase 初始化設定 ===
 let app, auth, db, appId;
@@ -2253,9 +2254,34 @@ const parseStockList = (text) => text.split('\n').map(l => l.trim()).filter(Bool
 const [openRankDirectly, setOpenRankDirectly] = useState(false);
 const [visitedChipCodes, setVisitedChipCodes] = useState([]);
 const [hasUsedRank, setHasUsedRank] = useState(false);
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      // ✨ 新增// ✨ 替換為多選狀態 (預設開啟 資金動能 與 MACD)
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        const [activeIndicators, setActiveIndicators] = useState(['EdwinMomentum']);
+
+// ✨ 替換為多選狀態 (加入五組三線副圖選項支援)
+  const [activeIndicators, setActiveIndicators] = useState(['EdwinMomentum']);
+
+  // 🌟 新增：五組三線專屬參數狀態管理（保留每一組 basePeriod、fastEMA、slowEMA 供介面微調）
+  const [fiveBandsConfig, setFiveBandsConfig] = useState(() => {
+    try {
+      const saved = localStorage.getItem('MY_STOCK_FIVE_BANDS_CONFIG');
+      return saved ? JSON.parse(saved) : DEFAULT_FIVE_BANDS_CONFIG;
+    } catch (e) {
+      return DEFAULT_FIVE_BANDS_CONFIG;
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('MY_STOCK_FIVE_BANDS_CONFIG', JSON.stringify(fiveBandsConfig));
+  }, [fiveBandsConfig]);
+
+  // 🌟 2. 接著放下方的輔助函式
+  const updateBandParam = (groupIndex, field, value) => {
+    setFiveBandsConfig(prev => {
+      const copy = JSON.parse(JSON.stringify(prev));
+      if (copy[groupIndex]) {
+        copy[groupIndex][field] = Number(value);
+      }
+      return copy;
+    });
+  };
+
 
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           // 🌟 新增 FVG 指標開關狀態 (預設開啟)
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             const [showFvgIndicator, setShowFvgIndicator] = useState(false);
@@ -3836,6 +3862,9 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
     const ma4 = calculateSMA(closes, maParams?.ma4?.p || 60); const ma5 = calculateSMA(closes, maParams?.ma5?.p || 120); const ma6 = calculateSMA(closes, maParams?.ma6?.p || 240); 
     const vma1 = calculateSMA(volumes, vmaParams?.vma1?.p || 5); const vma2 = calculateSMA(volumes, vmaParams?.vma2?.p || 13); const vma3 = calculateSMA(volumes, vmaParams?.vma3?.p || 34); 
     const fixedMv5 = calculateSMA(volumes, 5); const numShares = parseFloat(shares) || 0;
+    // 🌟 計算五組三線數據 (取得五組動態線、動能線、趨勢線與專屬刻度)
+    const currentCode = currentViewedSymbol ? getRealSymbol(currentViewedSymbol) : '3017';
+    const fiveBandsResults = calculateFiveBands(data, fiveBandsConfig, currentCode);
     // 🌟 動態計算融資成本線 (VWAP 算法，隨時監聽 UI 週期變化)
     const marginDays = indParams?.marginCost?.p || 60;
     const marginCostArr = [];
@@ -4370,6 +4399,14 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
           ...current, ma1: ma1[i], ma2: ma2[i], ma3: ma3[i], ma4: ma4[i], ma5: ma5[i], ma6: ma6[i], bias5, bias10, bias20, bias60, vma1: vma1[i], vma2: vma2[i], vma3: vma3[i], 
           fixedMa5: fixedMa5[i], fixedMa10: fixedMa10[i], fixedMa20: fixedMa20[i], fixedMa28: fixedMa28[i], fixedMa60: fixedMa60[i], fixedMv5: fixedMv5[i],
           marginCost: marginCostArr[i], // 🌟 動態附加融資成本
+          fiveBandsPanels: fiveBandsResults.panels.map(p => ({
+            key: p.key,
+            title: p.title,
+            scale: p.scale,
+            dynamic: p.dynamic[i],
+            momentum: p.momentum[i],
+            trend: p.trend[i]
+          })),
           // 🌟 貼在這裡！把剛剛算好的 5MV 與 13MV 轉折狀態放進去
           vma1Slope: vma1Trend[i], 
           vma2Slope: vma2Trend[i],
@@ -5219,24 +5256,80 @@ const handleOpenSectorMomentum = async () => {
               <span className="text-xs font-bold text-slate-400 uppercase tracking-widest shrink-0 mt-2">啟用的副圖：</span>
               <div className="flex flex-col gap-2 w-full">
                 <div className="flex flex-wrap gap-2">
-                  {['MACD', 'KD', 'RSI', 'OBV', 'TOWER', 'EdwinMomentum', '外資', '投信', '自營', '投+外', '資券'].map(type => (
-                    <label key={type} className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 text-xs rounded font-bold transition-all border ${activeIndicators.includes(type) ? 'bg-cyan-700 text-white border-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]' : 'bg-slate-800 text-slate-400 hover:bg-slate-700 border-slate-700'}`}>
-                      <input 
-                        type="checkbox" 
-                        className="hidden"
-                        checked={activeIndicators.includes(type)} 
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setActiveIndicators(prev => [...prev, type]);
-                          } else {
-                            setActiveIndicators(prev => prev.filter(t => t !== type));
-                          }
-                        }} 
-                      />
-                      <span>{type === 'TOWER' ? '寶塔線' : (type === 'EdwinMomentum' ? '🌊 資金動能' : type)}</span>
-                    </label>
-                  ))}
+                  {['MACD', 'KD', 'RSI', 'OBV', 'TOWER', 'EdwinMomentum', 'BAND_0', 'BAND_1', 'BAND_2', 'BAND_3', 'BAND_4', '外資', '投信', '自營', '投+外', '資券'].map(type => (
+  <label key={type} className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 text-xs rounded font-bold transition-all border ${activeIndicators.includes(type) ? 'bg-cyan-700 text-white border-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]' : 'bg-slate-800 text-slate-400 hover:bg-slate-700 border-slate-700'}`}>
+    <input 
+      type="checkbox" 
+      className="hidden"
+      checked={activeIndicators.includes(type)} 
+      onChange={(e) => {
+        if (e.target.checked) {
+          setActiveIndicators(prev => [...prev, type]);
+        } else {
+          setActiveIndicators(prev => prev.filter(t => t !== type));
+        }
+      }} 
+    />
+    {/* 👉👉👉 改這裡：讓 BAND_0~4 顯示漂亮中文 */}
+    <span>
+      {type === 'BAND_0' ? '🌟 啟動' :
+       type === 'BAND_1' ? '⚡ 蓄勢' :
+       type === 'BAND_2' ? '🌊 波段' :
+       type === 'BAND_3' ? '🏰 布局' :
+       type === 'BAND_4' ? '🕊️ 自在' :
+       type === 'TOWER' ? '寶塔線' :
+       type === 'EdwinMomentum' ? '🌊 資金動能' : type}
+    </span>
+  </label>
+))}
                 </div>
+                {/* 🌟 五組三線專屬微調面板 */}
+                {activeIndicators.some(t => t.startsWith('BAND_')) && (
+                  <div className="bg-slate-900/90 border border-cyan-800/60 rounded-xl p-3 flex flex-col gap-2 mt-1">
+                    <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                      <span>🎛️</span> 五組三線 EMA 參數微調（每組三條線獨立控制）：
+                    </span>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {fiveBandsConfig.map((zCfg, zIdx) => {
+                        const isEnabled = activeIndicators.includes(`BAND_${zIdx}`);
+                        if (!isEnabled) return null;
+
+                        return (
+                          <div key={zCfg.key} className="bg-slate-800/80 border border-slate-700 p-2 rounded-lg flex flex-col gap-1 text-[11px]">
+                            <div className="font-bold text-amber-300">{zCfg.title}</div>
+                            <div className="flex items-center justify-between">
+                              <span className="text-slate-400">基期天數:</span>
+                              <input 
+                                type="number" 
+                                value={zCfg.basePeriod} 
+                                onChange={e => updateBandParam(zIdx, 'basePeriod', e.target.value)}
+                                className="w-14 bg-slate-950 border border-slate-600 rounded px-1 text-center text-cyan-300 font-bold"
+                              />
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <span className="text-sky-400">動能線 (Fast EMA):</span>
+                              <input 
+                                type="number" 
+                                value={zCfg.fastEMA} 
+                                onChange={e => updateBandParam(zIdx, 'fastEMA', e.target.value)}
+                                className="w-14 bg-slate-950 border border-slate-600 rounded px-1 text-center text-sky-400 font-bold"
+                              />
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <span className="text-pink-400">趨勢線 (Slow EMA):</span>
+                              <input 
+                                type="number" 
+                                value={zCfg.slowEMA} 
+                                onChange={e => updateBandParam(zIdx, 'slowEMA', e.target.value)}
+                                className="w-14 bg-slate-950 border border-slate-600 rounded px-1 text-center text-pink-400 font-bold"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 {/* ✨ 資金動能的參數設定框 */}
                 {activeIndicators.includes('EdwinMomentum') && (
                   <div className="flex items-center gap-2 bg-slate-800/50 px-3 py-1.5 rounded-lg border border-slate-700 w-fit">
@@ -9932,6 +10025,50 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                           
                       </g>);
                   })()}
+                  {/* 🌟 核心補上：繪製五組三線副圖 (BAND_0 ~ BAND_4) */}
+                  {chartType.startsWith('BAND_') && (() => {
+                      const bIdx = Number(chartType.split('_')[1]);
+                      const samplePanel = data[0]?.fiveBandsPanels?.[bIdx];
+                      const scale = samplePanel?.scale || { min: -50, mid: 0, max: 100 };
+                      const title = samplePanel?.title || `第 ${bIdx + 1} 組`;
+
+                      const getBandY = (val) => {
+                        const ratio = (val - scale.min) / ((scale.max - scale.min) || 1);
+                        return singleIndicatorHeight - ratio * (singleIndicatorHeight - 20) - 10;
+                      };
+
+                      const midY = getBandY(scale.mid);
+                      const maxY = getBandY(scale.max);
+                      const minY = getBandY(scale.min);
+
+                      const makePath = (field) => data.map((d, i) => {
+                        const p = d.fiveBandsPanels?.[bIdx];
+                        if (!p || p[field] == null || isNaN(p[field])) return '';
+                        return `${i === 0 ? 'M' : 'L'} ${getX(i)} ${getBandY(p[field])}`;
+                      }).filter(Boolean).join(' ');
+
+                      return (
+                        <g>
+                          {/* 輔助線與刻度 */}
+                          <line x1={0} y1={maxY} x2={width} y2={maxY} stroke="#1e293b" strokeDasharray="3,3" opacity="0.6" />
+                          <line x1={0} y1={midY} x2={width} y2={midY} stroke="#334155" strokeDasharray="4,4" opacity="0.8" />
+                          <line x1={0} y1={minY} x2={width} y2={minY} stroke="#1e293b" strokeDasharray="3,3" opacity="0.6" />
+
+                          {/* 三條線：粉線(趨勢)底層、藍線(動能)中層、黃線(動態)頂層 */}
+                          <path d={makePath('trend')} stroke="#f472b6" strokeWidth="1.8" fill="none" opacity="0.9" />
+                          <path d={makePath('momentum')} stroke="#38bdf8" strokeWidth="1.8" fill="none" opacity="0.9" />
+                          <path d={makePath('dynamic')} stroke="#eab308" strokeWidth="1.8" fill="none" />
+
+                          {/* 頂部標籤 */}
+                          <text x={paddingLeft} y={15} fill="#f8fafc" fontSize="10" fontWeight="bold">
+                            {title}
+                          </text>
+                          <text x={paddingLeft + 80} y={15} fill="#eab308" fontSize="9" fontWeight="bold">──動態</text>
+                          <text x={paddingLeft + 125} y={15} fill="#38bdf8" fontSize="9" fontWeight="bold">──動能</text>
+                          <text x={paddingLeft + 170} y={15} fill="#f472b6" fontSize="9" fontWeight="bold">──趨勢</text>
+                        </g>
+                      );
+                  })()}
 
                </g>
              );
@@ -10220,6 +10357,24 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                         <text x="2" y={getTY(minT) - 4} fill="#94a3b8" fontSize="10" fontWeight="bold">{minT > 1000 ? Math.round(minT) : minT.toFixed(1)}</text>
                       </>);
                   })()}
+                  {/* 🌟 核心補上：五組三線在右側固定 Y 軸刻度顯示 (max, mid, min) */}
+                  {chartType.startsWith('BAND_') && (() => {
+                      const bIdx = Number(chartType.split('_')[1]);
+                      const scale = data[0]?.fiveBandsPanels?.[bIdx]?.scale || { min: -50, mid: 0, max: 100 };
+                      const getBandY = (val) => {
+                        const ratio = (val - scale.min) / ((scale.max - scale.min) || 1);
+                        return singleIndicatorHeight - ratio * (singleIndicatorHeight - 20) - 10;
+                      };
+
+                      return (
+                        <>
+                          <text x="2" y={getBandY(scale.max) + 5} fill="#94a3b8" fontSize="10" fontWeight="bold">{scale.max}</text>
+                          <text x="2" y={getBandY(scale.mid)} fill="#64748b" fontSize="10" fontWeight="bold" dominantBaseline="middle">{scale.mid}</text>
+                          <text x="2" y={getBandY(scale.min) - 3} fill="#94a3b8" fontSize="10" fontWeight="bold">{scale.min}</text>
+                        </>
+                      );
+                  })()}
+                  
                </g>
              );
           })}
