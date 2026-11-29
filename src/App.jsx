@@ -6,7 +6,7 @@ import ChipChart from './components/ChipChart';
 import InventoryAnalysisModal from './components/InventoryAnalysisModal';
 import DcfValuationModal from './components/DcfValuationModal';
 import RevenueRankingModal from './components/RevenueRankingModal';
-import { calculateFiveBands, DEFAULT_FIVE_BANDS_CONFIG, STOCK_SCALE_PRESETS } from './ZhouFiveBandsModule';
+
 
 // === Firebase 初始化設定 ===
 let app, auth, db, appId;
@@ -10374,7 +10374,7 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                         </>
                       );
                   })()}
-                  
+
                </g>
              );
           })}
