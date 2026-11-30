@@ -3162,7 +3162,13 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
             
             const parts = cleanLine.split(/[\s\t]+/);
             
-            // 尋找漲跌幅與成交量
+            // 🌟 1. 抓取從 Google Sheet 來的股名（特別是帶有 🔥 的）
+            parts.forEach(p => {
+              if (p.includes('🔥') || (p !== symbol && (p === stockInfo.name || p.includes(stockInfo.name)))) {
+                sheetName = p;
+              }
+            });
+            // 2.尋找漲跌幅與成交量
             parts.forEach(p => {
               if (p !== symbol && p !== stockInfo.name && p.trim() !== '') {
                 // 如果包含 % 或是 停 (漲停/跌停)
@@ -3178,7 +3184,14 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
               }
             });
 
-            newRanking.push({ symbol: stockInfo.id, name: stockInfo.name, change, volume });
+            //newRanking.push({ symbol: stockInfo.id, name: stockInfo.name, change, volume });
+            // 🌟 3. 使用 sheetName（帶 🔥）存入，火把就不會被洗掉了！
+            newRanking.push({ 
+              symbol: stockInfo.id, 
+              name: sheetName, 
+              change, 
+              volume 
+            });
             seen.add(symbol);
           }
         }
