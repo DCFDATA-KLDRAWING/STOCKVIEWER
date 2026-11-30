@@ -3128,7 +3128,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
     }
   };
 
-  // ✨ 處理一鍵從 Google Sheets (Colab) 匯入排行
+  // ✨ 處理一鍵從 Google Sheets (Colab) 匯入排行（修正版：宣告 sheetName + 精準對應新欄位）
   const handleFetchCloudRanking = async () => {
     setIsRankingOpen(true);
     setIsLoadingRanking(true);
@@ -3138,68 +3138,54 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
       const csvUrl = 'https://docs.google.com/spreadsheets/d/1qXbIbn0wYDZlokHogl5cWUAOLtH613PJb2Akc2kT_Qk/gviz/tq?tqx=out:csv&sheet=Rank';
       const response = await fetch(csvUrl);
       if (!response.ok) throw new Error('網路連線異常');
-      
+
       const csvText = await response.text();
       const newRanking = [];
       const seen = new Set();
-      
-      // 將 CSV 逐行切開
-      const lines = csvText.split('\n');
 
-      lines.forEach(line => {
-        // 清理 Google Sheets 預設的雙引號，並把逗號轉成空格方便辨識
-        const cleanLine = line.replace(/"/g, ' ').replace(/,/g, ' ');
-        // 尋找 4 碼股號
-        const match = cleanLine.match(/([0-9]{4}[a-zA-Z]?)/);
-        
-        if (match) {
-          const symbol = match[1];
-          const stockInfo = STOCKS.find(s => s.id === symbol);
-          
-          if (stockInfo && !seen.has(symbol)) {
-            let change = '熱門';
-            let volume = '-';
-            
-            const parts = cleanLine.split(/[\s\t]+/);
-            
-            // 🌟 1. 抓取從 Google Sheet 來的股名（特別是帶有 🔥 的）
-            parts.forEach(p => {
-              if (p.includes('🔥') || (p !== symbol && (p === stockInfo.name || p.includes(stockInfo.name)))) {
-                sheetName = p;
-              }
-            });
-            // 2.尋找漲跌幅與成交量
-            parts.forEach(p => {
-              if (p !== symbol && p !== stockInfo.name && p.trim() !== '') {
-                // 如果包含 % 或是 停 (漲停/跌停)
-                if (p.includes('%') || p.includes('停')) {
-                  change = p;
-                } else {
-                  // 嘗試找出成交量 (找純數字，且大於 100)
-                  const num = parseInt(p.replace(/,/g, ''), 10);
-                  if (!isNaN(num) && num > 100) {
-                    volume = p;
-                  }
-                }
-              }
-            });
+      // A1 為更新時間、A2 為標題列，從第 3 列開始才是實際股票資料
+      const lines = csvText.split(/\r?\n/).slice(2);
 
-            //newRanking.push({ symbol: stockInfo.id, name: stockInfo.name, change, volume });
-            // 🌟 3. 使用 sheetName（帶 🔥）存入，火把就不會被洗掉了！
-            newRanking.push({ 
-              symbol: stockInfo.id, 
-              name: sheetName, 
-              change, 
-              volume 
-            });
-            seen.add(symbol);
-          }
+      lines.forEach((rawLine) => {
+        const line = rawLine.trim();
+        if (!line) return;
+
+        // 依 CSV 逗號切出欄位，並去除雙引號與空白
+        const cols = (line.match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g) || line.split(','))
+          .map((c) => String(c).replace(/^"|"$/g, '').trim());
+
+        // cols[0]：4碼股號（可含英文字母尾碼）
+        const symbolMatch = (cols[0] || '').match(/^([0-9]{4}[a-zA-Z]?)$/);
+        if (!symbolMatch) return;
+
+        const symbol = symbolMatch[1];
+        if (seen.has(symbol)) return;
+
+        const stockInfo = STOCKS.find((s) => s.id === symbol);
+
+        // ✅ 明確宣告 sheetName，並保留帶 🔥 的股名
+        let sheetName = cols[1] || stockInfo?.name || symbol;
+        const isBullish = (cols[2] || '').includes('多頭') || sheetName.includes('🔥');
+        if (isBullish && !sheetName.includes('🔥')) {
+          sheetName = `🔥${sheetName}`;
         }
+
+        // cols[4] 為「漲跌幅(%)」，cols[6] 為「成交量」
+        const change = cols[4] || '熱門';
+        const volume = cols[6] || '-';
+
+        newRanking.push({
+          symbol,
+          name: sheetName,
+          change,
+          volume,
+        });
+        seen.add(symbol);
       });
 
       if (newRanking.length > 0) {
         setRankingList(newRanking);
-        setActiveNavList(newRanking.map(item => String(item.symbol).trim()).filter(Boolean));
+        setActiveNavList(newRanking.map((item) => String(item.symbol).trim()).filter(Boolean));
         showAlert(`🎉 成功從雲端同步 ${newRanking.length} 檔股票！`);
       } else {
         showAlert('雲端資料解析失敗，請確認表格內是否有包含股號。');
