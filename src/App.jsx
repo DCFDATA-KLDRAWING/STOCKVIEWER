@@ -5527,6 +5527,15 @@ const handleOpenSectorMomentum = async () => {
                 showXianRenIndicator={showXianRenIndicator}
                 showMarginCost={showMarginCost}
                 activeIndicators={activeIndicators} // 👈 傳入陣列
+                onToggleAllBands={() => {
+                  const bandKeys = ['BAND_0', 'BAND_1', 'BAND_2', 'BAND_3', 'BAND_4'];
+                  const hasAnyBand = activeIndicators.some(t => bandKeys.includes(t));
+                  if (hasAnyBand) {
+                    setActiveIndicators(prev => prev.filter(t => !bandKeys.includes(t)));
+                  } else {
+                    setActiveIndicators(prev => [...prev, ...bandKeys]);
+                  }
+                }}
                 indicatorParams={indicatorParams}
                 setDisplayCount={setDisplayCount}
                 totalDataLength={klineData.length}
@@ -6536,7 +6545,7 @@ const MetricSelector = ({ value, onChange }) => (
 );
 
 // === 📈 K線圖與終極畫線工具 (🚀 PRO 級虛擬視窗引擎升級版) ===
-const TrendChart = ({ data, timeframe, stockName, toggles, showFvgIndicator, setShowFvgIndicator, showXianRenIndicator, setShowXianRenIndicator, isFocusMode, focusModeDate, setFocusModeDate, onToggleCrosshair, customStrategies, maParams, vmaParams, defensivePrice, realSymbol, displayCount, activeIndicators, indicatorParams, setDisplayCount, totalDataLength, savedLayouts, setSavedLayouts, onLoadLayout, rankingList, onOpenRanking, rankingModalContent, hasListData, onNavigateList, watchlist, onToggleWatchlist, showMarginCost }) => {
+const TrendChart = ({ data, timeframe, stockName, toggles, showFvgIndicator, setShowFvgIndicator, showXianRenIndicator, setShowXianRenIndicator, isFocusMode, focusModeDate, setFocusModeDate, onToggleCrosshair, customStrategies, maParams, vmaParams, defensivePrice, realSymbol, displayCount, activeIndicators, onToggleAllBands, indicatorParams, setDisplayCount, totalDataLength, savedLayouts, setSavedLayouts, onLoadLayout, rankingList, onOpenRanking, rankingModalContent, hasListData, onNavigateList, watchlist, onToggleWatchlist, showMarginCost }) => {
   const chartContainerRef = useRef(null);
   const scrollContainerRef = useRef(null);
   const svgRef = useRef(null);
@@ -9285,7 +9294,26 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
 
       {/* ✨ 6. 【引擎輸出層】加入 touch-pan-y 確保可以上下滾動網頁，但攔截水平滑動 */}
       <div className="flex-1 flex flex-row relative overflow-hidden w-full h-full min-h-0">
-        
+        {/* 🌟 3. 在這裡貼上半透明懸浮開關按鈕 👇 */}
+        {onToggleAllBands && (() => {
+          const isBandsActive = activeIndicators.some(t => t.startsWith('BAND_'));
+          return (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleAllBands();
+              }}
+              className={`absolute top-3 left-3 z-[110] px-3 py-1.5 rounded-full text-xs font-bold backdrop-blur-md transition-all duration-200 pointer-events-auto border shadow-lg flex items-center gap-1.5 ${
+                isBandsActive
+                  ? 'bg-amber-600/80 border-amber-400 text-white shadow-[0_0_12px_rgba(245,158,11,0.5)]'
+                  : 'bg-slate-900/40 border-slate-700/60 text-slate-300 hover:bg-slate-800/80 hover:text-amber-300 opacity-60 hover:opacity-100'
+              }`}
+              title="一鍵全開 / 一鍵收起五組三線副圖"
+            >
+              <span>{isBandsActive ? '📊 ✕ 收起五組' : '📊 開啟五組三線'}</span>
+            </button>
+          );
+        })()}
         {/* ✨ 專業版：浮動縮放按鈕 (帶有智慧透明度，平時半透明不遮擋指標) */}
         <div className="absolute bottom-[90px] right-[65px] flex flex-col gap-3 z-[110] pointer-events-auto opacity-30 hover:opacity-100 active:opacity-100 transition-opacity duration-300">
            <button onClick={handleZoomIn} className="w-10 h-10 rounded-full bg-slate-900/50 border border-cyan-700/50 text-cyan-400 font-bold text-xl shadow-[0_0_15px_rgba(6,182,212,0.3)] backdrop-blur-sm hover:bg-slate-800/90 active:scale-95 flex items-center justify-center transition-all" title="放大 K 棒">➕</button>
