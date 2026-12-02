@@ -3128,7 +3128,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
     }
   };
 
-  // ✨ 處理一鍵從 Google Sheets (Colab) 匯入排行（修正版：宣告 sheetName + 精準對應新欄位）
+  // ✨ 處理一鍵從 Google Sheets (Colab) 匯入排行（完整不漏第一檔 + 支援 🔥多頭 與 ⚡天機量）
   const handleFetchCloudRanking = async () => {
     setIsRankingOpen(true);
     setIsLoadingRanking(true);
@@ -3143,19 +3143,20 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
       const newRanking = [];
       const seen = new Set();
 
-      // A1 為更新時間、A2 為標題列，從第 3 列開始才是實際股票資料
-      const lines = csvText.split(/\r?\n/).slice(2);
+      // 🌟 關鍵改動 1：不要使用 .slice(2)，讀取全部行數，避免切掉第 1 檔股票！
+      const lines = csvText.split(/\r?\n/);
 
       lines.forEach((rawLine) => {
         const line = rawLine.trim();
         if (!line) return;
 
-        // 依 CSV 逗號切出欄位，並去除雙引號與空白
+        // 依 CSV 逗號切出欄位，並去除雙引號與前後空白
         const cols = (line.match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g) || line.split(','))
           .map((c) => String(c).replace(/^"|"$/g, '').trim());
 
-        // cols[0]：4碼股號（可含英文字母尾碼）
-        const symbolMatch = (cols[0] || '').match(/^([0-9]{4}[a-zA-Z]?)$/);
+        // 🌟 關鍵改動 2：透過判斷第 0 欄是否為「4~6 碼股票代號」，自動過濾掉更新時間與中文字標題列
+        // 這樣第一檔 (例如 6870 騰雲) 絕對不會被漏掉！
+        const symbolMatch = (cols[0] || '').match(/^([0-9]{4,6}[a-zA-Z]?)$/);
         if (!symbolMatch) return;
 
         const symbol = symbolMatch[1];
@@ -3163,12 +3164,8 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
 
         const stockInfo = STOCKS.find((s) => s.id === symbol);
 
-        // ✅ 明確宣告 sheetName，並保留帶 🔥 的股名
+        // 🌟 關鍵改動 3：完整保留 Colab 傳來的 🔥 與 ⚡ 標記
         let sheetName = cols[1] || stockInfo?.name || symbol;
-        const isBullish = (cols[2] || '').includes('多頭') || sheetName.includes('🔥');
-        if (isBullish && !sheetName.includes('🔥')) {
-          sheetName = `🔥${sheetName}`;
-        }
 
         // cols[4] 為「漲跌幅(%)」，cols[6] 為「成交量」
         const change = cols[4] || '熱門';
