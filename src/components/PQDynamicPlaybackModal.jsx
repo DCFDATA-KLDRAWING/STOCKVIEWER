@@ -412,7 +412,7 @@ export const PQDynamicPlaybackModal = ({
         { name: '基準需求線', type: 'line', data: [[-10, -10], [10, 10]], lineStyle: { color: '#22c55e', width: 2, opacity: 0.35 }, symbol: 'none' },
         { name: '動態平移供給', type: 'line', data: [[-10 + cleanQ, 10 + cleanP], [10 + cleanQ, -10 + cleanP]], lineStyle: { color: '#f472b6', type: 'dashed', width: 2.2 }, symbol: 'none' },
         { name: '動態平移需求', type: 'line', data: [[-10 + cleanQ, -10 + cleanP], [10 + cleanQ, 10 + cleanP]], lineStyle: { color: '#86efac', type: 'dashed', width: 2.2 }, symbol: 'none' },
-        { name: '盤中行進軌跡', type: 'line', data: historyTrajectory, lineStyle: { color: '#38bdf8', width: 2.5, type: 'solid' }, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#38bdf8' } },
+        { name: '盤中行進軌跡', type: 'line', data: historyTrajectory, lineStyle: { color: '#38bdf8', width: 1.2, type: 'solid' }, symbol: 'circle', symbolSize: 2, itemStyle: { color: '#38bdf8' } },
         {
           name: '當前焦點',
           type: 'scatter',
