@@ -5519,6 +5519,7 @@ const handleOpenSectorMomentum = async () => {
                 vmaParams={vmaParams}
                 defensivePrice={globalDefensivePrice}
                 realSymbol={currentRealSymbol} // ✨ 修正：傳入分離出來的真實股號，防止存檔存到空字串
+                userApiKey={userApiKey}
                 displayCount={displayCount}
                 showFvgIndicator={showFvgIndicator}
                 setShowFvgIndicator={setShowFvgIndicator}                
