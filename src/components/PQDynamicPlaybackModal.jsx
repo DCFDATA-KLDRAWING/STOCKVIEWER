@@ -113,22 +113,33 @@ export const PQDynamicPlaybackModal = ({
 
         const dayCandles = [...rawBars].sort((a, b) => a.date.localeCompare(b.date));
 
+        // 🌟 判斷富果盤中分 K 傳回的量能單位是否為「股」（大盤或一般個股分K常為股數）
+        // 若單根量普遍大於前日總量，或為加權指數，則需除以 1000 轉為張
         let cumulativeVol = 0;
+        const prevVolLots = baseline.prevVolume > 0 ? baseline.prevVolume : 1;
+
+        // 檢驗第一根樣本書量級
+        const sampleVol = Number(dayCandles[0]?.volume) || 0;
+        const isVolumeInShares = sampleVol > prevVolLots * 0.5 && sampleVol > 10000;
+
         const processed = dayCandles.map((bar) => {
-          const barLots = Number(bar.volume) || 0;
+          let rawBarVol = Number(bar.volume) || 0;
+          // 若為股數則轉為張數，以對齊 dailyData 的昨總量(張)
+          const barLots = isVolumeInShares ? Math.round(rawBarVol / 1000) : rawBarVol;
           cumulativeVol += barLots;
 
           const timeStr = bar.date.includes('T')
             ? bar.date.split('T')[1].substring(0, 5)
             : bar.date.substring(11, 16);
 
+          // P值 (漲跌幅%)：(當前5分K收盤價 - 基準昨收價) / 基準昨收價 * 100
           const p = baseline.prevClose > 0
             ? ((bar.close - baseline.prevClose) / baseline.prevClose) * 100
             : 0;
 
-          const q = baseline.prevVolume > 0
-            ? ((cumulativeVol / baseline.prevVolume) - 1) * 10
-            : 0;
+          // 🌟 Q值 (量強度)：(今日 5分K 累計總量 / 前一日總量 - 1) * 10
+          const qRatio = (cumulativeVol / prevVolLots) - 1;
+          const q = qRatio * 10;
 
           return {
             time: timeStr,
