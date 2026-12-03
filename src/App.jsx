@@ -6,6 +6,7 @@ import ChipChart from './components/ChipChart';
 import InventoryAnalysisModal from './components/InventoryAnalysisModal';
 import DcfValuationModal from './components/DcfValuationModal';
 import RevenueRankingModal from './components/RevenueRankingModal';
+import { PQDynamicPlaybackModal } from './components/PQDynamicPlaybackModal';
 
 // ==============================================================================
 // 🌟 五組三線核心計算模組（直接內嵌，避免跨檔案 import 遺失造成編譯失敗）
@@ -8806,28 +8807,16 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
   return (
     <div ref={chartContainerRef} className={isFullscreen ? "fixed top-0 left-0 w-[100vh] h-[100vw] origin-top-left rotate-90 translate-x-[100vw] z-[10000] bg-[#020617] flex flex-col group" : "relative rounded-xl shadow-[0_0_20px_rgba(8,145,178,0.1)] border border-cyan-900/50 bg-[#0f172a] h-full flex flex-col group"}>
       <CustomModal modal={chartModal}/>
-      {/* ✨ 8象限買賣供需圖 */}
-      {pqModalOpen && (
-        <div className="fixed inset-0 z-[300] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto" onClick={() => setPqModalOpen(false)}>
-          <div className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-4 w-full max-w-md flex flex-col gap-3 relative" onClick={e => e.stopPropagation()}>
-            <button onClick={() => setPqModalOpen(false)} className="absolute top-2 right-3 text-xl text-slate-400 hover:text-white font-bold">&times;</button>
-            <h3 className="text-lg font-bold flex items-center gap-2 text-slate-100">
-              <span className="bg-purple-600 text-white px-2 py-0.5 rounded text-sm shadow-sm">{stockName}</span><span>買賣供需圖 ({activePqTarget === 'line1' ? 'L1' : 'L2'})</span>
-            </h3>
-            {(() => {
-              const { p, q } = calculatePQ(gapLevels[activePqTarget].date);
-              return (
-                <div className="flex justify-around text-sm font-mono bg-slate-800 p-2 rounded-lg border border-slate-700">
-                  <div className="text-center"><div className="text-xs text-slate-400">P值 (漲幅)</div><div className={`text-lg font-bold font-mono ${p > 0 ? 'text-red-400' : 'text-green-400'}`}>{p.toFixed(2)}%</div></div>
-                  <div className="text-center"><div className="text-xs text-slate-400">Q值 (量增)</div><div className={`text-lg font-bold font-mono ${q > 0 ? 'text-red-400' : 'text-green-400'}`}>{q.toFixed(2)}</div></div>
-                </div>
-              );
-            })()}
-            <div ref={pqChartRef} className="h-64 min-h-[256px] shrink-0 w-full bg-slate-950/40 rounded border border-slate-800 relative"></div>
-            <p className="text-[10px] text-center text-slate-500">日期: {gapLevels[activePqTarget].date || '尚未選擇日期'}</p>
-          </div>
-        </div>
-      )}
+      {/* 🌟 5分K盤中供需動態軌跡播放器 (取代原本的靜態供需圖) */}
+      <PQDynamicPlaybackModal
+        isOpen={pqModalOpen}
+        onClose={() => setPqModalOpen(false)}
+        stockName={stockName}
+        stockCode={realSymbol}
+        targetDate={gapLevels[activePqTarget]?.date}
+        userApiKey={userApiKey}
+        dailyData={data}
+      />
       
       {rankingModalContent}
 
