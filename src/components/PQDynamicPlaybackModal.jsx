@@ -35,6 +35,20 @@ export const PQDynamicPlaybackModal = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [playSpeed, setPlaySpeed] = useState(400);
 
+  // 判斷是否為大盤或類股指數（大盤改用成交值「億」計算 Q 值）
+  const isIndex = React.useMemo(() => {
+    const code = String(stockCode || '').trim().split(/\s+/)[0].toUpperCase();
+    return code.startsWith('IX');
+  }, [stockCode]);
+
+  // 輔助函式：將成交值原始數值統一換算為「億元」
+  const toBillions = React.useCallback((rawValue) => {
+    const val = Number(rawValue) || 0;
+    if (val <= 0) return 0;
+    // 若數值已為小數或較小規模（例如已為「億元」或「十億元」），避免過度除 10^8；一般台幣成交金額為元（10^8 = 1億）
+    return val >= 1e6 ? val / 1e8 : val;
+  }, []);
+
   // 🌟 1. 判斷所選日期是否為「今天」(當日)
   const isToday = React.useMemo(() => {
     if (!targetDate) return true; // 未選日期時預設當日
@@ -42,7 +56,7 @@ export const PQDynamicPlaybackModal = ({
     return targetDate === todayStr;
   }, [targetDate]);
 
-  // 🌟 2. 計算歷史日的靜態 P 與 Q（原本的計算邏輯）
+  // 🌟 2. 計算歷史日的靜態 P 與 Q（大盤用成交值「億」，個股用成交張數）
   const staticPQ = React.useMemo(() => {
     if (isToday || !targetDate || !dailyData || dailyData.length < 2) {
       return null;
@@ -52,33 +66,56 @@ export const PQDynamicPlaybackModal = ({
     const cur = dailyData[idx];
     const prev = dailyData[idx - 1];
     const p = prev.close > 0 ? ((cur.close - prev.close) / prev.close) * 100 : 0;
-    const q = prev.volume > 0 ? ((cur.volume / prev.volume) - 1) * 10 : 0;
+
+    let q = 0;
+    let displayUnitVal = cur.volume || 0;
+    if (isIndex) {
+      const curAmtBillion = toBillions(cur.turnover || cur.tradeValue || cur.amount || cur.volume);
+      const prevAmtBillion = toBillions(prev.turnover || prev.tradeValue || prev.amount || prev.volume);
+      displayUnitVal = Number(curAmtBillion.toFixed(2));
+      if (prevAmtBillion > 0) {
+        q = ((curAmtBillion / prevAmtBillion) - 1) * 10;
+      }
+    } else {
+      if (prev.volume > 0) {
+        q = ((cur.volume / prev.volume) - 1) * 10;
+      }
+    }
+
     return {
       p: Number(p.toFixed(2)),
       q: Number(q.toFixed(2)),
       close: cur.close,
-      volume: cur.volume
+      volume: displayUnitVal
     };
-  }, [isToday, targetDate, dailyData]);
+  }, [isToday, targetDate, dailyData, isIndex, toBillions]);
 
-  // 3. 找出昨收價與昨全日總成交量作為當日 5分K 錨定基準
+  // 3. 找出昨收價與昨全日基準（大盤為昨成交值「億」，個股為昨成交量「張」）
   const baseline = React.useMemo(() => {
     if (!dailyData || dailyData.length < 2) {
-      return { prevClose: 0, prevVolume: 0 };
+      return { prevClose: 0, prevVolume: 0, prevAmountBillion: 0 };
     }
-    const prevDay = dailyData[dailyData.length - 2];
+    const todayStr = new Date().toISOString().split('T')[0];
+    const lastBar = dailyData[dailyData.length - 1];
+    const prevDay = (lastBar && lastBar.date === todayStr && dailyData.length >= 3)
+      ? dailyData[dailyData.length - 3]
+      : dailyData[dailyData.length - 2];
+
+    const rawPrevAmt = prevDay?.turnover || prevDay?.tradeValue || prevDay?.amount || 0;
+    const prevAmtBillion = rawPrevAmt > 0 ? toBillions(rawPrevAmt) : toBillions(prevDay?.volume);
+
     return {
-      prevClose: Number(prevDay.close) || 1,
-      prevVolume: Number(prevDay.volume) || 1
+      prevClose: Number(prevDay?.close) || 1,
+      prevVolume: Number(prevDay?.volume) || 1,
+      prevAmountBillion: prevAmtBillion || 1
     };
-  }, [dailyData]);
+  }, [dailyData, toBillions]);
 
   // 4. 只有在「今天」時才抓取 5 分 K；歷史日則直接跳過不打 API
   useEffect(() => {
     if (!isOpen || !stockCode) return;
 
     if (!isToday) {
-      // 歷史日：不抓分 K，直接使用靜態日 K 數據
       setIntraData([]);
       setLoading(false);
       setErrorMsg('');
@@ -113,47 +150,86 @@ export const PQDynamicPlaybackModal = ({
 
         const dayCandles = [...rawBars].sort((a, b) => a.date.localeCompare(b.date));
 
-        // 🌟 判斷富果盤中分 K 傳回的量能單位是否為「股」（大盤或一般個股分K常為股數）
-        // 若單根量普遍大於前日總量，或為加權指數，則需除以 1000 轉為張
-        let cumulativeVol = 0;
-        const prevVolLots = baseline.prevVolume > 0 ? baseline.prevVolume : 1;
+        if (isIndex) {
+          // ── 大盤模式：以每根 5 分 K 成交值累計換算「億元」比對昨日成交值「億元」 ──
+          let cumulativeAmtBillion = 0;
+          const prevAmtB = baseline.prevAmountBillion > 0 ? baseline.prevAmountBillion : 1;
 
-        // 檢驗第一根樣本書量級
-        const sampleVol = Number(dayCandles[0]?.volume) || 0;
-        const isVolumeInShares = sampleVol > prevVolLots * 0.5 && sampleVol > 10000;
+          const processed = dayCandles.map((bar) => {
+            const rawBarTurnover = Number(bar.turnover ?? bar.tradeValue ?? bar.amount ?? bar.volume ?? 0);
+            const barAmtBillion = toBillions(rawBarTurnover);
+            cumulativeAmtBillion += barAmtBillion;
 
-        const processed = dayCandles.map((bar) => {
-          let rawBarVol = Number(bar.volume) || 0;
-          // 若為股數則轉為張數，以對齊 dailyData 的昨總量(張)
-          const barLots = isVolumeInShares ? Math.round(rawBarVol / 1000) : rawBarVol;
-          cumulativeVol += barLots;
+            const timeStr = bar.date.includes('T')
+              ? bar.date.split('T')[1].substring(0, 5)
+              : bar.date.substring(11, 16);
 
-          const timeStr = bar.date.includes('T')
-            ? bar.date.split('T')[1].substring(0, 5)
-            : bar.date.substring(11, 16);
+            const p = baseline.prevClose > 0
+              ? ((bar.close - baseline.prevClose) / baseline.prevClose) * 100
+              : 0;
 
-          // P值 (漲跌幅%)：(當前5分K收盤價 - 基準昨收價) / 基準昨收價 * 100
-          const p = baseline.prevClose > 0
-            ? ((bar.close - baseline.prevClose) / baseline.prevClose) * 100
-            : 0;
+            // 大盤 Q 值：((今日5分K累計成交值(億) / 前一日成交值(億)) - 1) * 10
+            const q = ((cumulativeAmtBillion / prevAmtB) - 1) * 10;
 
-          // 🌟 Q值 (量強度)：(今日 5分K 累計總量 / 前一日總量 - 1) * 10
-          const qRatio = (cumulativeVol / prevVolLots) - 1;
-          const q = qRatio * 10;
+            return {
+              time: timeStr,
+              close: bar.close,
+              barVolume: Number(barAmtBillion.toFixed(2)),
+              cumulativeVol: Number(cumulativeAmtBillion.toFixed(2)),
+              p: Number(p.toFixed(2)),
+              q: Number(q.toFixed(2))
+            };
+          });
 
-          return {
-            time: timeStr,
-            close: bar.close,
-            barVolume: barLots,
-            cumulativeVol,
-            p: Number(p.toFixed(2)),
-            q: Number(q.toFixed(2))
-          };
-        });
+          if (isMounted) {
+            setIntraData(processed);
+            setCurrentStep(processed.length - 1);
+          }
+        } else {
+          // ── 個股模式：以每根 5 分 K 成交張數累計比對昨日成交張數 ──
+          let rawCumulative = 0;
+          const rawSteps = dayCandles.map((bar) => {
+            const vol = Number(bar.volume) || 0;
+            rawCumulative += vol;
+            const timeStr = bar.date.includes('T')
+              ? bar.date.split('T')[1].substring(0, 5)
+              : bar.date.substring(11, 16);
 
-        if (isMounted) {
-          setIntraData(processed);
-          setCurrentStep(processed.length - 1);
+            return {
+              time: timeStr,
+              close: Number(bar.close) || baseline.prevClose,
+              rawBarVol: vol,
+              rawCumulative
+            };
+          });
+
+          const prevVol = baseline.prevVolume > 0 ? baseline.prevVolume : 1;
+          const unitDivisor = rawCumulative > prevVol * 25 ? 1000 : 1;
+
+          const processed = rawSteps.map((item) => {
+            const barLots = Math.round(item.rawBarVol / unitDivisor);
+            const cumulativeVol = Math.round(item.rawCumulative / unitDivisor);
+
+            const p = baseline.prevClose > 0
+              ? ((item.close - baseline.prevClose) / baseline.prevClose) * 100
+              : 0;
+
+            const q = ((cumulativeVol / prevVol) - 1) * 10;
+
+            return {
+              time: item.time,
+              close: item.close,
+              barVolume: barLots,
+              cumulativeVol,
+              p: Number(p.toFixed(2)),
+              q: Number(q.toFixed(2))
+            };
+          });
+
+          if (isMounted) {
+            setIntraData(processed);
+            setCurrentStep(processed.length - 1);
+          }
         }
       } catch (err) {
         console.error('抓取今日分K失敗:', err);
@@ -168,7 +244,7 @@ export const PQDynamicPlaybackModal = ({
 
     fetchToday5MinBars();
     return () => { isMounted = false; };
-  }, [isOpen, stockCode, isToday, baseline, userApiKey]);
+  }, [isOpen, stockCode, isToday, isIndex, baseline, userApiKey, toBillions]);
 
   // 5. 自動播放定時器 (僅當日有效)
   useEffect(() => {
@@ -208,7 +284,7 @@ export const PQDynamicPlaybackModal = ({
           axisLine: { onZero: true, lineStyle: { color: '#94a3b8', width: 2 } },
           splitLine: { show: true, lineStyle: { color: 'rgba(255,255,255,0.08)', type: 'dashed' } },
           axisLabel: { color: '#cbd5e1' },
-          name: 'Q (量增減)'
+          name: isIndex ? 'Q (成交值億比)' : 'Q (量增減)'
         },
         yAxis: {
           type: 'value', min: -10, max: 10,
@@ -280,7 +356,7 @@ export const PQDynamicPlaybackModal = ({
         axisLine: { onZero: true, lineStyle: { color: '#94a3b8', width: 2 } },
         splitLine: { show: true, lineStyle: { color: 'rgba(255,255,255,0.08)', type: 'dashed' } },
         axisLabel: { color: '#cbd5e1' },
-        name: 'Q (量累計增減)'
+        name: isIndex ? 'Q (累計成交值億)' : 'Q (量累計增減)'
       },
       yAxis: {
         type: 'value', min: -10, max: 10,
@@ -303,7 +379,7 @@ export const PQDynamicPlaybackModal = ({
           itemStyle: { color: '#fbbf24', shadowBlur: 15, shadowColor: 'rgba(251, 191, 36, 0.8)' },
           label: {
             show: true,
-            formatter: () => `⏱️ ${cur.time}\nP: ${cur.p > 0 ? '+' : ''}${cur.p}%\nQ: ${cur.q > 0 ? '+' : ''}${cur.q}\n量: ${cur.cumulativeVol}張`,
+            formatter: () => `⏱️ ${cur.time}\nP: ${cur.p > 0 ? '+' : ''}${cur.p}%\nQ: ${cur.q > 0 ? '+' : ''}${cur.q}\n${isIndex ? `值: ${cur.cumulativeVol}億` : `量: ${cur.cumulativeVol}張`}`,
             position: 'top',
             color: '#ffffff',
             fontWeight: 'bold',
@@ -369,7 +445,9 @@ export const PQDynamicPlaybackModal = ({
               </h3>
               <p className="text-[11px] text-slate-400 mt-0.5">
                 {isToday 
-                  ? `基準昨收: ${baseline.prevClose} / 昨量: ${baseline.prevVolume} 張` 
+                  ? (isIndex
+                      ? `基準昨收: ${baseline.prevClose} / 昨成交值: ${baseline.prevAmountBillion.toFixed(1)} 億`
+                      : `基準昨收: ${baseline.prevClose} / 昨量: ${baseline.prevVolume} 張`)
                   : `日期: ${targetDate || '歷史日'} (點當日日期可開啟 5分K 播放)`}
               </p>
             </div>
