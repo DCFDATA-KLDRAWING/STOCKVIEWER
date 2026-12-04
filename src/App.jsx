@@ -2194,18 +2194,25 @@ IX0075 櫃檯文化創意類指數
 
 const parseStockList = (text) => text.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
     const match = l.match(/^(\S+)\s+(.+)$/); return match ? { id: match[1], name: match[2] } : { id: l, name: '' };
-    });
-    const STOCKS = parseStockList(RAW_STOCK_LIST);
+});
+const STOCKS = parseStockList(RAW_STOCK_LIST);
+
+// 🌟 修改處 1：代號解析加上 .toUpperCase()，且即使清單找不到也直接回傳輸入的代號（支援 00631L、009816 等 ETF）
     const getRealSymbol = (input) => {
       if (!input || typeof input !== 'string') return '';
-        const str = input.trim(); let possibleId = str.split(/\s+/)[0]; 
-          let found = STOCKS.find(s => s.id === possibleId || s.name === possibleId || s.id === str || s.name === str);
-            return found ? found.id : possibleId;
-            };
-            const getFullName = (input) => {
-              if (!input || typeof input !== 'string') return '';
-                const id = getRealSymbol(input); let found = STOCKS.find(s => s.id === id); return found ? `${found.id} ${found.name}` : input;
-                };
+      const str = input.trim().toUpperCase(); 
+      let possibleId = str.split(/\s+/)[0]; 
+      let found = STOCKS.find(s => s.id.toUpperCase() === possibleId || s.name === possibleId || s.id.toUpperCase() === str || s.name === str);
+      return found ? found.id : possibleId;
+    };
+
+    // 🌟 修改處 2：全名解析，清單沒有時直接以代號當名稱，不回傳空值
+    const getFullName = (input) => {
+      if (!input || typeof input !== 'string') return '';
+      const id = getRealSymbol(input); 
+      let found = STOCKS.find(s => s.id.toUpperCase() === id.toUpperCase()); 
+      return found ? `${found.id} ${found.name}` : id;
+    };
 
                 // === 客製化無敵彈窗 ===
                 const CustomModal = ({ modal }) => {
@@ -3595,7 +3602,9 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
   };
   // ✨ 修改 fetchStockData 讓它支援從畫板載入指定的股號與動態週期切換
   const fetchStockData = async (overrideSymbol = null, overrideTf = null) => {
-    const targetInput = (typeof overrideSymbol === 'string' ? overrideSymbol : null) || symbolInput || currentViewedSymbol;
+    // 🌟 修改處 3：加上 .toUpperCase() 轉大寫防呆（即使打 00631l 也自動變 00631L）
+    const rawTarget = (typeof overrideSymbol === 'string' ? overrideSymbol : null) || symbolInput || currentViewedSymbol;
+    const targetInput = rawTarget ? String(rawTarget).trim().toUpperCase() : ''; ? overrideSymbol : null) || symbolInput || currentViewedSymbol;
     const currentTf = overrideTf || timeframe;
     if (!targetInput) return showAlert('請先輸入股號');
 
