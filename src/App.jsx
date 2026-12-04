@@ -3604,7 +3604,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
   const fetchStockData = async (overrideSymbol = null, overrideTf = null) => {
     // 🌟 修改處 3：加上 .toUpperCase() 轉大寫防呆（即使打 00631l 也自動變 00631L）
     const rawTarget = (typeof overrideSymbol === 'string' ? overrideSymbol : null) || symbolInput || currentViewedSymbol;
-    const targetInput = rawTarget ? String(rawTarget).trim().toUpperCase() : ''; ? overrideSymbol : null) || symbolInput || currentViewedSymbol;
+    const targetInput = rawTarget ? String(rawTarget).trim().toUpperCase() : ''; 
     const currentTf = overrideTf || timeframe;
     if (!targetInput) return showAlert('請先輸入股號');
 
