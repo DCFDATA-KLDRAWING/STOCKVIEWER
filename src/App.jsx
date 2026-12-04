@@ -2705,17 +2705,98 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
     activeNavListRef.current = activeNavList;
   }, [activeNavList]);
 
-  // ✨ 新增：自選股狀態記憶 (Watchlist)
-  const [watchlist, setWatchlist] = useState(() => {
+  // 🌟 1. 自選股分組狀態管理（支援多分組、自訂名稱、新增/刪除組別、向下相容）
+  const [watchlistGroups, setWatchlistGroups] = useState(() => {
     try {
-      const saved = localStorage.getItem('MY_STOCK_WATCHLIST');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) { return []; }
+      const savedGroups = localStorage.getItem('MY_STOCK_WATCHLIST_GROUPS');
+      if (savedGroups) {
+        return JSON.parse(savedGroups);
+      }
+      // 向下相容：若原本只有單一 watchlist 陣列，自動轉移至第 1 組
+      const oldList = localStorage.getItem('MY_STOCK_WATCHLIST');
+      const legacyStocks = oldList ? JSON.parse(oldList) : [];
+      return [
+        { id: 'group_1', name: '⭐ 核心自選', stocks: legacyStocks },
+        { id: 'group_2', name: '🔥 短線強勢', stocks: [] },
+        { id: 'group_3', name: '🌊 波段觀察', stocks: [] },
+      ];
+    } catch (e) {
+      return [
+        { id: 'group_1', name: '⭐ 核心自選', stocks: [] },
+        { id: 'group_2', name: '自選 2', stocks: [] },
+      ];
+    }
   });
 
+  const [activeGroupId, setActiveGroupId] = useState(() => {
+    return localStorage.getItem('MY_STOCK_ACTIVE_GROUP_ID') || 'group_1';
+  });
+
+  // 自動持久化儲存
   useEffect(() => {
-    localStorage.setItem('MY_STOCK_WATCHLIST', JSON.stringify(watchlist));
-  }, [watchlist]);
+    localStorage.setItem('MY_STOCK_WATCHLIST_GROUPS', JSON.stringify(watchlistGroups));
+  }, [watchlistGroups]);
+
+  useEffect(() => {
+    localStorage.setItem('MY_STOCK_ACTIVE_GROUP_ID', activeGroupId);
+  }, [activeGroupId]);
+
+  // 當前選中的自選分組
+  const currentWatchGroup = React.useMemo(() => {
+    return watchlistGroups.find(g => g.id === activeGroupId) || watchlistGroups[0] || { id: 'group_1', name: '我的自選', stocks: [] };
+  }, [watchlistGroups, activeGroupId]);
+
+  // 取得當前組別的股票清單 (結構保持相容原本的 [{symbol, name}])
+  const watchlist = React.useMemo(() => {
+    return currentWatchGroup.stocks || [];
+  }, [currentWatchGroup]);
+
+  // 更新當前組別股票的函式 (相容原本 setWatchlist 的呼叫方式)
+  const setWatchlist = (updater) => {
+    setWatchlistGroups(prev => prev.map(group => {
+      if (group.id !== activeGroupId) return group;
+      const newStocks = typeof updater === 'function' ? updater(group.stocks || []) : updater;
+      return { ...group, stocks: newStocks };
+    }));
+  };
+
+  // 修改組別名稱
+  const handleRenameGroup = (groupId) => {
+    const targetGroup = watchlistGroups.find(g => g.id === groupId);
+    const newName = window.prompt('請輸入新的自選組名稱：', targetGroup?.name || '');
+    if (newName && newName.trim()) {
+      setWatchlistGroups(prev => prev.map(g => g.id === groupId ? { ...g, name: newName.trim() } : g));
+    }
+  };
+
+  // 新增組別
+  const handleAddGroup = () => {
+    const count = watchlistGroups.length + 1;
+    const newId = `group_${Date.now()}`;
+    const name = window.prompt('請輸入新組別名稱：', `自選 ${count}`);
+    if (name && name.trim()) {
+      const newGroup = { id: newId, name: name.trim(), stocks: [] };
+      setWatchlistGroups(prev => [...prev, newGroup]);
+      setActiveGroupId(newId);
+    }
+  };
+
+  // 刪除組別
+  const handleDeleteGroup = (groupId) => {
+    if (watchlistGroups.length <= 1) {
+      return showAlert('至少保留一個自選分組！');
+    }
+    const targetGroup = watchlistGroups.find(g => g.id === groupId);
+    if (!window.confirm(`確定要刪除「${targetGroup?.name}」組別及其內部的股票嗎？`)) return;
+
+    setWatchlistGroups(prev => {
+      const next = prev.filter(g => g.id !== groupId);
+      if (activeGroupId === groupId) {
+        setActiveGroupId(next[0].id);
+      }
+      return next;
+    });
+  };
 
   // ✨ 新增：彈窗的頁籤切換與排序狀態
   const [rankingTab, setRankingTab] = useState('ranking'); // 'ranking' (讀圖排行) 或 'watchlist' (自選)
@@ -5578,6 +5659,62 @@ const handleOpenSectorMomentum = async () => {
                               ⭐ 我的自選 ({watchlist.length})
                             </button>
                           </div>
+
+                          {/* 🌟 自選組別子標籤列 (僅在切換至自選股時顯示) */}
+                          {rankingTab === 'watchlist' && (
+                            <div className="flex items-center gap-1.5 px-3 py-2 bg-slate-900 border-b border-slate-700/80 overflow-x-auto shrink-0 [&::-webkit-scrollbar]:hidden">
+                              {watchlistGroups.map(group => {
+                                const isActive = group.id === activeGroupId;
+                                return (
+                                  <div 
+                                    key={group.id}
+                                    onClick={() => setActiveGroupId(group.id)}
+                                    className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 transition-all cursor-pointer border ${
+                                      isActive 
+                                        ? 'bg-amber-600/30 border-amber-400 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.25)]' 
+                                        : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    <span>{group.name}</span>
+                                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${isActive ? 'bg-amber-500 text-slate-950 font-black' : 'bg-slate-700 text-slate-300'}`}>
+                                      {group.stocks?.length || 0}
+                                    </span>
+
+                                    {/* ✏️ 重新命名按鈕 */}
+                                    {isActive && (
+                                      <button 
+                                        onClick={(e) => { e.stopPropagation(); handleRenameGroup(group.id); }}
+                                        className="ml-1 text-slate-400 hover:text-white p-0.5 rounded hover:bg-slate-600/50"
+                                        title="修改組別名稱"
+                                      >
+                                        ✏️
+                                      </button>
+                                    )}
+
+                                    {/* 🗑️ 刪除組別按鈕 (大於1組時允許刪除) */}
+                                    {isActive && watchlistGroups.length > 1 && (
+                                      <button 
+                                        onClick={(e) => { e.stopPropagation(); handleDeleteGroup(group.id); }}
+                                        className="text-slate-400 hover:text-rose-400 p-0.5 rounded hover:bg-slate-600/50 ml-0.5"
+                                        title="刪除此組別"
+                                      >
+                                        ✕
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+
+                              {/* ➕ 新增自選分組按鈕 */}
+                              <button 
+                                onClick={handleAddGroup}
+                                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800/50 border border-dashed border-slate-600 text-slate-400 hover:text-cyan-300 hover:border-cyan-400 shrink-0 transition flex items-center gap-1"
+                                title="新增自選組別"
+                              >
+                                <span>➕ 新增組別</span>
+                              </button>
+                            </div>
+                          )}
 
                           {/* ✨ [新增] 自選股的策略掃描控制列 */}
                           {rankingTab === 'watchlist' && (
