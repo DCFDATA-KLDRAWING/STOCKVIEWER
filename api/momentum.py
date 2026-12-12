@@ -1,75 +1,79 @@
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, urlencode
+from urllib.request import Request, urlopen
 import json
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
-import pandas as pd
-import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 
 TW = 'https://www.twse.com.tw/rwd/zh'
 OT = 'https://www.tpex.org.tw/www/zh-tw'
 MARKETS = ('上市', '上櫃')
 EMPTY = '很抱歉，沒有符合條件的資料!'
-KEY = ['市場', '代號']
-PRICE = ['開盤', '最高', '最低', '收盤']
-VOL = '成交量(張)'
-NET = ['外資兩日買賣超(張)', '投信兩日買賣超(張)']
-OUT = ['名稱', '代號', '市場', '收盤價', VOL, '量比', *NET]
 
 
-def create_session():
-    session = requests.Session()
-    retry = Retry(total=2, backoff_factor=0.5, status_forcelist=(429, 500, 502, 503, 504))
-    session.mount('https://', HTTPAdapter(max_retries=retry, pool_connections=20, pool_maxsize=20))
-    session.headers.update({'User-Agent': 'Mozilla/5.0'})
-    return session
+def fetch_json(url, params=None):
+    if params:
+        url = f"{url}?{urlencode(params)}"
+    time.sleep(0.05)
+    req = Request(url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
+    with urlopen(req, timeout=20) as resp:
+        raw = resp.read().decode('utf-8')
+        return json.loads(raw)
 
 
-def get_json(session, url, **params):
-    time.sleep(0.05)  # Vercel 高速併發微幅間隔，防止觸發 10 秒超時
-    response = session.get(url, params=params, timeout=(8, 25))
-    response.raise_for_status()
-    return response.json()
+def parse_num(val):
+    if val is None:
+        return None
+    s = str(val).replace(',', '').strip()
+    if not s or s in ('---', '--', 'X', '除息', '除權', '除權息'):
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
 
 
-def number(series):
-    return pd.to_numeric(series.astype('string').str.replace(',', '', regex=False).str.strip(), errors='coerce')
-
-
-def fetch_roster(session):
+def fetch_roster():
+    """取得上市與上櫃普通股名冊與實收資本額，回傳 {(市場, 代號): 股本}"""
     specs = [
-        ('https://openapi.twse.com.tw/v1/opendata/t187ap03_L', '公司代號', '公司簡稱', '實收資本額'),
-        ('https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O', 'SecuritiesCompanyCode', 'CompanyAbbreviation', 'Paidin.Capital.NTDollars'),
+        ('上市', 'https://openapi.twse.com.tw/v1/opendata/t187ap03_L', '公司代號', '公司簡稱', '實收資本額'),
+        ('上櫃', 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O', 'SecuritiesCompanyCode', 'CompanyAbbreviation', 'Paidin.Capital.NTDollars'),
     ]
-    frames = []
-    for market, (url, code, name, capital) in zip(MARKETS, specs):
-        rows = get_json(session, url)
+    universe = {}
+    for market, url, code_k, name_k, cap_k in specs:
+        rows = fetch_json(url)
         if not isinstance(rows, list) or not rows:
             raise ValueError(f'{market}公司名冊異常')
-        frame = pd.DataFrame(rows)[[code, name, capital]].set_axis(['代號', '簡稱', '股本'], axis=1)
-        frame['代號'] = frame['代號'].astype('string').str.strip()
-        frame['股本'] = number(frame['股本'])
-        keep = frame['代號'].str.fullmatch(r'[1-9][0-9]{3}', na=False)
-        keep &= ~frame['代號'].str.startswith('91', na=False)
-        keep &= ~frame['簡稱'].astype('string').str.contains(r'[-－]DR\s*$', case=False, na=False)
-        frames.append(frame.loc[keep, ['代號', '股本']].assign(市場=market))
-    return pd.concat(frames, ignore_index=True).set_index(KEY, verify_integrity=True)
+        for r in rows:
+            code = str(r.get(code_k, '')).strip()
+            name = str(r.get(name_k, '')).strip()
+            cap = parse_num(r.get(cap_k))
+            if not re.fullmatch(r'[1-9][0-9]{3}', code):
+                continue
+            if code.startswith('91'):
+                continue
+            if re.search(r'[-－]DR\s*$', name, flags=re.IGNORECASE):
+                continue
+            universe[(market, code)] = cap if cap is not None else 0.0
+    return universe
 
 
-def fetch_daily(session, market, day, funds=False):
+def fetch_daily(market, day, funds=False):
+    """抓取單日行情或法人資料，回傳 {(市場, 代號): dict}"""
     stamp = day.strftime('%Y%m%d')
-    listed = market == '上市'
+    listed = (market == '上市')
     if listed:
         path = '/fund/T86' if funds else '/afterTrading/MI_INDEX'
         key = 'selectType' if funds else 'type'
-        obj = get_json(session, TW + path, date=stamp, response='json', **{key: 'ALLBUT0999'})
+        obj = fetch_json(TW + path, {'date': stamp, 'response': 'json', key: 'ALLBUT0999'})
     else:
         path = '/insti/dailyTrade' if funds else '/afterTrading/dailyQuotes'
-        extra = {'type': 'Daily', 'sect': 'AL'} if funds else {}
-        obj = get_json(session, OT + path, date=day.strftime('%Y/%m/%d'), response='json', **extra)
+        params = {'date': day.strftime('%Y/%m/%d'), 'response': 'json'}
+        if funds:
+            params.update({'type': 'Daily', 'sect': 'AL'})
+        obj = fetch_json(OT + path, params)
 
     stat = obj.get('stat')
     if listed and stat == EMPTY:
@@ -87,130 +91,231 @@ def fetch_daily(session, market, day, funds=False):
 
     if not table:
         return None
-    fields, rows = table['fields'], table['data']
-    if rows == []:
+    fields = table.get('fields', [])
+    rows = table.get('data', [])
+    if not rows:
         return None
 
-    if funds and not listed:
-        trio = ['買進股數', '賣出股數', '買賣超股數']
-        if fields != ['代號', '名稱', *(trio * 7), '三大法人買賣超股數合計']:
-            raise ValueError('上櫃法人欄位結構已變更')
-        frame = pd.DataFrame(rows, columns=fields).iloc[:, [0, 4, 13]].copy()
-        frame.columns = ['代號', *NET]
-    else:
-        if funds:
-            source = ['證券代號', '外陸資買賣超股數(不含外資自營商)', '投信買賣超股數']
-            target = ['代號', *NET]
+    result = {}
+    if funds:
+        if not listed:
+            trio = ['買進股數', '賣出股數', '買賣超股數']
+            if fields != ['代號', '名稱', *(trio * 7), '三大法人買賣超股數合計']:
+                raise ValueError('上櫃法人欄位結構已變更')
+            for r in rows:
+                code = str(r[0]).strip()
+                f_net = parse_num(r[4])
+                t_net = parse_num(r[13])
+                result[(market, code)] = {
+                    'foreign': f_net / 1000.0 if f_net is not None else None,
+                    'trust': t_net / 1000.0 if t_net is not None else None,
+                }
         else:
-            source = (['證券代號', '證券名稱', '開盤價', '最高價', '最低價', '收盤價', '成交股數']
-                      if listed else ['代號', '名稱', *PRICE, '成交股數'])
-            target = ['代號', '名稱', *PRICE, VOL]
-        frame = pd.DataFrame(rows, columns=fields)[source].set_axis(target, axis=1)
+            idx_code = fields.index('證券代號')
+            idx_f = fields.index('外陸資買賣超股數(不含外資自營商)')
+            idx_t = fields.index('投信買賣超股數')
+            for r in rows:
+                code = str(r[idx_code]).strip()
+                f_net = parse_num(r[idx_f])
+                t_net = parse_num(r[idx_t])
+                result[(market, code)] = {
+                    'foreign': f_net / 1000.0 if f_net is not None else None,
+                    'trust': t_net / 1000.0 if t_net is not None else None,
+                }
+    else:
+        if listed:
+            idx_code = fields.index('證券代號')
+            idx_name = fields.index('證券名稱')
+            idx_o = fields.index('開盤價')
+            idx_h = fields.index('最高價')
+            idx_l = fields.index('最低價')
+            idx_c = fields.index('收盤價')
+            idx_v = fields.index('成交股數')
+        else:
+            idx_code = fields.index('代號')
+            idx_name = fields.index('名稱')
+            idx_o = fields.index('開盤')
+            idx_h = fields.index('最高')
+            idx_l = fields.index('最低')
+            idx_c = fields.index('收盤')
+            idx_v = fields.index('成交股數')
 
-    frame['代號'] = frame['代號'].astype('string').str.strip()
-    for col in NET if funds else [*PRICE, VOL]:
-        frame[col] = number(frame[col])
-        if col not in PRICE:
-            frame[col] = frame[col] / 1000
-    if not funds:
-        frame = frame.dropna(subset=[*PRICE, VOL]).loc[lambda x: x[VOL] > 0]
-    return frame.assign(市場=market, 日期=day)
+        for r in rows:
+            code = str(r[idx_code]).strip()
+            o = parse_num(r[idx_o])
+            h = parse_num(r[idx_h])
+            l = parse_num(r[idx_l])
+            c = parse_num(r[idx_c])
+            v = parse_num(r[idx_v])
+            if None in (o, h, l, c, v) or v <= 0:
+                continue
+            result[(market, code)] = {
+                'name': str(r[idx_name]).strip(),
+                'open': o,
+                'high': h,
+                'low': l,
+                'close': c,
+                'vol': v / 1000.0,  # 股換張
+            }
+    return result
 
 
-def run_screener(end_date_str):
+def run_screener(params_dict):
     taipei_today = datetime.now(timezone(timedelta(hours=8))).date()
+    end_date_str = params_dict.get('date')
     end = date.fromisoformat(end_date_str) if end_date_str else taipei_today
     if end > taipei_today:
         raise ValueError('查詢日期不可晚於台灣今天')
 
-    session = create_session()
-    universe = fetch_roster(session)
+    # 讀取前端傳入的可調式參數（具備預設值防呆）
+    ma_days = max(2, min(20, int(params_dict.get('maDays', 5))))
+    min_vol_ratio = float(params_dict.get('volRatio', 1.5))
+    min_vol = float(params_dict.get('minVol', 1000))
+    max_bias = float(params_dict.get('maxBias', 12.0))
+    min_prev_val = float(params_dict.get('minPrevVal', 500000))  # 500,000 千元 = 5億
+    inst_mode = params_dict.get('instMode', 'either')  # 'either' | 'both' | 'foreign' | 'trust' | 'none'
+    require_red = params_dict.get('requireRed', 'true') == 'true'
+    require_lower_shadow = params_dict.get('requireLowerShadow', 'true') == 'true'
 
-    # 併發偵測最近 20 個曆日找出 10 個交易日，大幅縮短執行時間至 2~3 秒
-    candidate_days = [end - timedelta(days=offset) for offset in range(22)]
+    need_days = ma_days + 2  # 算今日 MA 與昨日 MA 所需最少交易日數
+
+    universe = fetch_roster()
+
+    # 併發偵測最近曆日找出所需交易日數
+    candidate_days = [end - timedelta(days=offset) for offset in range(35)]
 
     def fetch_pair(d):
-        return d, [fetch_daily(session, m, d, funds=False) for m in MARKETS]
+        return d, [fetch_daily(m, d, funds=False) for m in MARKETS]
 
-    dates, quotes = [], []
+    dates = []
+    daily_quotes = []  # list of dict {(market, code): quote}
     with ThreadPoolExecutor(max_workers=6) as executor:
         for day, pair in executor.map(fetch_pair, candidate_days):
             if all(q is None for q in pair):
                 continue
             if any(q is None for q in pair):
                 raise ValueError(f'{day} 只有單一市場有行情（可能盤後資料尚未公布完成）')
+            merged_day = {}
+            merged_day.update(pair[0])
+            merged_day.update(pair[1])
             dates.append(day)
-            quotes.extend(pair)
-            if len(dates) == 10:
+            daily_quotes.append(merged_day)
+            if len(dates) == need_days:
                 break
 
-    if len(dates) < 10:
-        raise ValueError('往前查 22 個曆日仍不足 10 個交易日')
+    if len(dates) < need_days:
+        raise ValueError(f'往前查 35 個曆日仍不足 {need_days} 個交易日')
 
     # 併發抓取最近兩日法人報表
     fund_tasks = [(m, d) for d in dates[:2] for m in MARKETS]
     with ThreadPoolExecutor(max_workers=4) as executor:
-        reports = list(executor.map(lambda args: fetch_daily(session, args[0], args[1], funds=True), fund_tasks))
+        reports = list(executor.map(lambda args: fetch_daily(args[0], args[1], funds=True), fund_tasks))
 
     if any(r is None for r in reports):
         raise ValueError('最近兩個交易日的三大法人報表尚未齊全，請稍後再試')
 
-    flows = pd.concat(reports, ignore_index=True).merge(universe.reset_index()[KEY], on=KEY, validate='many_to_one')
-    flows = flows.set_index([*KEY, '日期'], verify_integrity=True)
-    totals = flows.groupby(level=KEY)[NET].sum(min_count=2)
+    day0_funds = {**reports[0], **reports[1]}
+    day1_funds = {**reports[2], **reports[3]}
 
-    prices = pd.concat(quotes, ignore_index=True).merge(universe.reset_index(), on=KEY, validate='many_to_one')
-    prices = prices.set_index([*KEY, '日期'], verify_integrity=True)
-    close = prices['收盤'].unstack('日期').reindex(columns=dates)
-    volume = prices[VOL].unstack('日期').reindex(columns=dates)
-    ma = close.iloc[:, :5].mean(axis=1, skipna=False)
-    prev_ma = close.iloc[:, 1:6].mean(axis=1, skipna=False)
-    avg_vol = volume.iloc[:, :5].mean(axis=1, skipna=False)
-
-    today = prices.loc[prices.index.get_level_values('日期') == dates[0]].droplevel('日期').join(totals)
-    today['量比'] = today[VOL] / avg_vol.reindex(today.index)
-    bias = (today['收盤'] - ma.reindex(today.index)) / ma.reindex(today.index) * 100
-    prev_value = close[dates[1]] * volume[dates[1]]
-
-    keep = (
-        (today['股本'] > 0)
-        & (prev_value.reindex(today.index) >= 500_000)
-        & (ma.gt(prev_ma).reindex(today.index))
-        & (today['量比'] > 1.5)
-        & (today[VOL] >= 1000)
-        & ((today[NET[0]] > 0) | (today[NET[1]] > 0))
-        & (bias.reindex(today.index) <= 12)
-        & ((today['收盤'] - today['最低']) > (today['最高'] - today['收盤']))
-        & (today['收盤'] > today['開盤'])
-    )
-
-    result = today.loc[keep.fillna(False)].reset_index().rename(columns={'收盤': '收盤價'})
-    final_df = result[OUT].sort_values(VOL, ascending=False, kind='stable').copy()
-
-    # 格式化數值便於前端直接顯示
+    today_map = daily_quotes[0]
+    yest_map = daily_quotes[1]
     records = []
-    for _, row in final_df.iterrows():
+
+    for key, cap in universe.items():
+        if cap <= 0 or key not in today_map or key not in yest_map:
+            continue
+
+        t_q = today_map[key]
+        y_q = yest_map[key]
+
+        # 1. 前日成交金額門檻 (收盤價 * 張數 >= 500,000 千元)
+        if (y_q['close'] * y_q['vol']) < min_prev_val:
+            continue
+
+        # 2. 最小成交張數
+        if t_q['vol'] < min_vol:
+            continue
+
+        # 3. 檢查最近 ma_days + 1 天是否完整無停牌
+        closes = []
+        vols = []
+        missing = False
+        for d_idx in range(ma_days + 1):
+            q_item = daily_quotes[d_idx].get(key)
+            if not q_item:
+                missing = True
+                break
+            closes.append(q_item['close'])
+            vols.append(q_item['vol'])
+        if missing:
+            continue
+
+        ma_today = sum(closes[:ma_days]) / ma_days
+        ma_prev = sum(closes[1:ma_days + 1]) / ma_days
+        avg_vol = sum(vols[:ma_days]) / ma_days
+
+        # 4. 均線上揚
+        if not (ma_today > ma_prev):
+            continue
+
+        # 5. 量比門檻
+        vol_ratio = t_q['vol'] / avg_vol if avg_vol > 0 else 0
+        if not (vol_ratio > min_vol_ratio):
+            continue
+
+        # 6. 乖離率上限
+        bias = ((t_q['close'] - ma_today) / ma_today) * 100.0
+        if not (bias <= max_bias):
+            continue
+
+        # 7. 收紅 K 與 下影線 > 上影線
+        if require_red and not (t_q['close'] > t_q['open']):
+            continue
+        if require_lower_shadow and not ((t_q['close'] - t_q['low']) > (t_q['high'] - t_q['close'])):
+            continue
+
+        # 8. 兩日法人買賣超計算 (兩日皆須有值)
+        f0 = day0_funds.get(key)
+        f1 = day1_funds.get(key)
+        if not f0 or not f1 or f0['foreign'] is None or f1['foreign'] is None or f0['trust'] is None or f1['trust'] is None:
+            continue
+
+        foreign_2d = f0['foreign'] + f1['foreign']
+        trust_2d = f0['trust'] + f1['trust']
+
+        if inst_mode == 'either' and not (foreign_2d > 0 or trust_2d > 0):
+            continue
+        elif inst_mode == 'both' and not (foreign_2d > 0 and trust_2d > 0):
+            continue
+        elif inst_mode == 'foreign' and not (foreign_2d > 0):
+            continue
+        elif inst_mode == 'trust' and not (trust_2d > 0):
+            continue
+
         records.append({
-            'name': str(row['名稱']).strip(),
-            'symbol': str(row['代號']).strip(),
-            'market': str(row['市場']).strip(),
-            'close': round(float(row['收盤價']), 2),
-            'volume': int(round(float(row[VOL]))),
-            'volRatio': round(float(row['量比']), 2),
-            'foreignNet': int(round(float(row['外資兩日買賣超(張)']))),
-            'trustNet': int(round(float(row['投信兩日買賣超(張)']))),
+            'name': t_q['name'],
+            'symbol': key[1],
+            'market': key[0],
+            'close': round(t_q['close'], 2),
+            'volume': int(round(t_q['vol'])),
+            'volRatio': round(vol_ratio, 2),
+            'bias': round(bias, 2),
+            'foreignNet': int(round(foreign_2d)),
+            'trustNet': int(round(trust_2d)),
         })
 
+    # 依成交量(張)由大到小排序
+    records.sort(key=lambda x: x['volume'], reverse=True)
     return str(dates[0]), records
 
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        query = parse_qs(urlparse(self.path).query)
-        target_date = query.get('date', [None])[0]
+        raw_qs = parse_qs(urlparse(self.path).query)
+        params_dict = {k: v[0] for k, v in raw_qs.items() if v}
 
         try:
-            asof_date, items = run_screener(target_date)
+            asof_date, items = run_screener(params_dict)
             payload = {
                 'ok': True,
                 'asof': asof_date,
