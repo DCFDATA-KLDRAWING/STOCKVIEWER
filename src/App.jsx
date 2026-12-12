@@ -7,6 +7,7 @@ import InventoryAnalysisModal from './components/InventoryAnalysisModal';
 import DcfValuationModal from './components/DcfValuationModal';
 import RevenueRankingModal from './components/RevenueRankingModal';
 import { PQDynamicPlaybackModal } from './components/PQDynamicPlaybackModal';
+import { MomentumScreenerModal } from './components/MomentumScreenerModal';
 
 // ==============================================================================
 // 🌟 五組三線核心計算模組（直接內嵌，避免跨檔案 import 遺失造成編譯失敗）
@@ -2528,6 +2529,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
   const [showInventoryModal, setShowInventoryModal] = useState(false);
   const [showDcfModal, setShowDcfModal] = useState(false);
   const [showRevenueModal, setShowRevenueModal] = useState(false);
+  const [showMomentumModal, setShowMomentumModal] = useState(false);
   const [toggles, setToggles] = useState({
     showMA: true, showVolume: true, showVolSignal: false, showTrend: true, showHeidun: false, showCrosshair: false, showBBands: false,
     showBBands3: false,// ✨ 新增：高布林(3.0) 獨立開關
@@ -3216,6 +3218,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
       if (event.target) event.target.value = null; // 清空 input 讓下次可重選同張圖
     }
   };
+
 
   // ✨ 處理一鍵從 Google Sheets (Colab) 匯入排行（完整不漏第一檔 + 支援 🔥多頭 與 ⚡天機量）
   const handleFetchCloudRanking = async () => {
@@ -5174,6 +5177,12 @@ const handleOpenSectorMomentum = async () => {
               {isLoadingRanking ? '⏳ 處理中' : '📸 上傳截圖'}
             </div>
           </div>*/}
+          <button
+  onClick={() => setShowMomentumModal(true)}
+  className="shrink-0 justify-center bg-cyan-900/60 border border-cyan-500 text-cyan-200 px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold shadow-[0_0_10px_rgba(6,182,212,0.3)] hover:bg-cyan-800 whitespace-nowrap transition-all flex items-center gap-1"
+>
+  ⚡ 動能選股
+</button>
 
           {/* ✨ 2. 雲端同步排行按鈕 (新加入) */}
           <button onClick={handleFetchCloudRanking} className="shrink-0 justify-center bg-purple-900/50 border border-purple-700 text-purple-300 px-2 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold shadow-[0_0_10px_rgba(168,85,247,0.2)] hover:bg-purple-800 whitespace-nowrap transition-all flex items-center">
@@ -6136,6 +6145,18 @@ const handleOpenSectorMomentum = async () => {
           </div>
         );
       })()}
+      {/* 掛載動能選股彈窗，點擊股號直接載入 K 線並設定左右鍵清單 */}
+<MomentumScreenerModal
+  isOpen={showMomentumModal}
+  onClose={() => setShowMomentumModal(false)}
+  onSelectStock={(symbol, listCodes) => {
+    if (Array.isArray(listCodes) && listCodes.length > 0) {
+      setActiveNavList(listCodes);
+    }
+    setSymbolInput(symbol);
+    fetchStockData(symbol);
+  }}
+/>
       {/* ✨ 📝 手動貼上排行彈出視窗 */}
       {isPasteModalOpen && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4 pointer-events-auto">
