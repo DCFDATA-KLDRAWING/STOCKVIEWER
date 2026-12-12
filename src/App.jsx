@@ -6149,6 +6149,7 @@ const handleOpenSectorMomentum = async () => {
 <MomentumScreenerModal
   isOpen={showMomentumModal}
   onClose={() => setShowMomentumModal(false)}
+  finmindApiKey={finmindApiKey}
   onSelectStock={(symbol, listCodes) => {
     if (Array.isArray(listCodes) && listCodes.length > 0) {
       setActiveNavList(listCodes);

@@ -6,20 +6,18 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 
-# 內建預設 FinMind Token（若前端有傳 token 則優先使用前端的）
-DEFAULT_FM_TOKEN = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ1c2VyX2lkIjoiMDkzNzkzNzk5NSIsImVtYWlsIjoiejA5Mzc5Mzc5OTVAZ21haWwuY29tIiwidG9rZW5fdmVyc2lvbiI6MH0.6UR61zb7qQDPC5tZVxforC9BmeR39vQirXh0vy9mZVM"
 FM_API_URL = "https://api.finmindtrade.com/api/v4/data"
 
 
-def fetch_fm_dataset(dataset, target_date_str, token):
-    """透過 FinMind 全球 CDN 單次抓取「全市場單日」所有股票資料（極速 < 0.3秒）"""
+def fetch_fm_dataset(dataset, target_date_str, token=""):
+    """透過 FinMind 全球 CDN 單次抓取「全市場單日」所有股票資料（使用前端傳入的個人 Token）"""
     params = {
         "dataset": dataset,
         "start_date": target_date_str,
         "end_date": target_date_str,
     }
-    if token:
-        params["token"] = token
+    if token and str(token).strip():
+        params["token"] = str(token).strip()
 
     url = f"{FM_API_URL}?{urlencode(params)}"
     req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -27,19 +25,24 @@ def fetch_fm_dataset(dataset, target_date_str, token):
         raw = resp.read().decode("utf-8")
         obj = json.loads(raw)
         if obj.get("status") != 200:
-            raise ValueError(f"FinMind 回應異常 ({dataset}): {obj.get('msg', '未知錯誤')}")
+            msg = obj.get("msg", "未知錯誤")
+            if "limit" in msg.lower() or "token" in msg.lower():
+                raise ValueError(f"FinMind 額度或金鑰受限，請在頂部「🔑 金鑰設定」填入您自己的 FinMind 金鑰2！({msg})")
+            raise ValueError(f"FinMind 回應異常 ({dataset}): {msg}")
         return obj.get("data", [])
 
 
-def fetch_stock_info_map(token):
+def fetch_stock_info_map(token=""):
     """取得全市場股票基本資料（對應股票名稱與上市/上櫃別，並過濾非4碼普通股）"""
     params = {"dataset": "TaiwanStockInfo"}
-    if token:
-        params["token"] = token
+    if token and str(token).strip():
+        params["token"] = str(token).strip()
     url = f"{FM_API_URL}?{urlencode(params)}"
     req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urlopen(req, timeout=12) as resp:
         obj = json.loads(resp.read().decode("utf-8"))
+        if obj.get("status") != 200:
+            raise ValueError(f"無法取得股票清單，請確認您的 FinMind 金鑰2 設定：{obj.get('msg', '')}")
         rows = obj.get("data", [])
 
     info_map = {}
@@ -48,7 +51,6 @@ def fetch_stock_info_map(token):
         name = str(r.get("stock_name", "")).strip()
         m_type = str(r.get("type", "")).strip().lower()
 
-        # 只保留 4 碼一般普通股（排除 ETF 00開頭、TDR 91開頭、特別股等）
         if not re.fullmatch(r"[1-9][0-9]{3}", code):
             continue
         if code.startswith("91"):
@@ -72,28 +74,26 @@ def run_screener(params_dict):
     if end > taipei_today:
         raise ValueError("查詢日期不可晚於台灣今天")
 
-    token = params_dict.get("token") or DEFAULT_FM_TOKEN
+    # 完全使用前端使用者傳入的個人 Token
+    token = params_dict.get("token", "").strip()
 
-    # 讀取前端傳入的可調式參數
     ma_days = max(2, min(20, int(params_dict.get("maDays", 5))))
     min_vol_ratio = float(params_dict.get("volRatio", 1.5))
     min_vol = float(params_dict.get("minVol", 1000))
     max_bias = float(params_dict.get("maxBias", 12.0))
-    min_prev_val = float(params_dict.get("minPrevVal", 500000))  # 千元 (500,000 = 5億)
+    min_prev_val = float(params_dict.get("minPrevVal", 500000))
     inst_mode = params_dict.get("instMode", "either")
     require_red = params_dict.get("requireRed", "true") == "true"
     require_lower_shadow = params_dict.get("requireLowerShadow", "true") == "true"
 
     need_days = ma_days + 2
 
-    # 1. 取得股票名稱與市場別對照表
     info_map = fetch_stock_info_map(token)
 
-    # 2. 併發抓取最近 16 個曆日（排除週末）的全市場股價，找出最近 need_days 個交易日
     candidate_days = []
     for offset in range(25):
         d = end - timedelta(days=offset)
-        if d.weekday() < 5:  # 先跳過週六日加速
+        if d.weekday() < 5:
             candidate_days.append(d)
         if len(candidate_days) >= need_days + 5:
             break
@@ -104,7 +104,7 @@ def run_screener(params_dict):
         return d_str, rows
 
     trading_days = []
-    daily_price_maps = []  # list of dict {code: quote}
+    daily_price_maps = []
 
     with ThreadPoolExecutor(max_workers=6) as executor:
         for d_str, rows in executor.map(fetch_day_prices, candidate_days):
@@ -129,9 +129,9 @@ def run_screener(params_dict):
                     "high": h,
                     "low": l,
                     "close": c,
-                    "vol": vol_shares / 1000.0,  # 股換張
+                    "vol": vol_shares / 1000.0,
                 }
-            if len(day_map) > 100:  # 確認為有效完整交易日
+            if len(day_map) > 100:
                 trading_days.append(d_str)
                 daily_price_maps.append(day_map)
             if len(trading_days) == need_days:
@@ -140,7 +140,6 @@ def run_screener(params_dict):
     if len(trading_days) < need_days:
         raise ValueError(f"往前查詢仍不足 {need_days} 個完整交易日（可能今日盤後資料尚未更新）")
 
-    # 3. 併發抓取最近兩個交易日的「全市場三大法人買賣超」
     with ThreadPoolExecutor(max_workers=2) as executor:
         inst_results = list(executor.map(
             lambda d_str: fetch_fm_dataset("TaiwanStockInstitutionalInvestorsBuySell", d_str, token),
@@ -183,15 +182,11 @@ def run_screener(params_dict):
         t_q = today_map[code]
         y_q = yest_map[code]
 
-        # 1. 前日成交金額門檻 (收盤價 * 張數 >= 500,000 千元)
         if (y_q["close"] * y_q["vol"]) < min_prev_val:
             continue
-
-        # 2. 最小成交張數
         if t_q["vol"] < min_vol:
             continue
 
-        # 3. 檢查最近 ma_days + 1 天是否完整無缺漏
         closes = []
         vols = []
         missing = False
@@ -209,27 +204,22 @@ def run_screener(params_dict):
         ma_prev = sum(closes[1:ma_days + 1]) / ma_days
         avg_vol = sum(vols[:ma_days]) / ma_days
 
-        # 4. 均線上揚
         if not (ma_today > ma_prev):
             continue
 
-        # 5. 量比門檻
         vol_ratio = t_q["vol"] / avg_vol if avg_vol > 0 else 0
         if not (vol_ratio > min_vol_ratio):
             continue
 
-        # 6. 正乖離上限
         bias = ((t_q["close"] - ma_today) / ma_today) * 100.0
         if not (bias <= max_bias):
             continue
 
-        # 7. 收紅 K 與 下影線 > 上影線
         if require_red and not (t_q["close"] > t_q["open"]):
             continue
         if require_lower_shadow and not ((t_q["close"] - t_q["low"]) > (t_q["high"] - t_q["close"])):
             continue
 
-        # 8. 兩日法人買賣超檢驗
         f0 = day0_funds.get(code)
         f1 = day1_funds.get(code)
         if inst_mode != "none":

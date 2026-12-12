@@ -14,7 +14,8 @@ const DEFAULT_FILTERS = {
 export const MomentumScreenerModal = ({
   isOpen,
   onClose,
-  onSelectStock
+  onSelectStock,
+  finmindApiKey = '' // 🌟 接收前端使用者自己的 FinMind 金鑰
 }) => {
   const getTaipeiToday = () => {
     const now = new Date();
@@ -57,6 +58,7 @@ export const MomentumScreenerModal = ({
     try {
       const query = new URLSearchParams({
         date: selectedDate,
+        token: finmindApiKey || '', // 🌟 帶上使用者自己的 FinMind Token
         maDays: String(filters.maDays || 5),
         volRatio: String(filters.volRatio ?? 1.5),
         minVol: String(filters.minVol ?? 1000),
