@@ -10,15 +10,25 @@ import { PQDynamicPlaybackModal } from './components/PQDynamicPlaybackModal';
 
 
 // ==============================================================================
-// 🌟 五組三線核心計算模組（直接內嵌，避免跨檔案 import 遺失造成編譯失敗）
+// 🌟 五組三線核心計算模組（支援 SMA 黃金比例 / EMA 經典雙模式切換）
 // ==============================================================================
-const DEFAULT_FIVE_BANDS_CONFIG = [
-  { index: 0, key: 'BIAS_110', title: '1. 啟動', basePeriod: 110, dynamicSmooth: 2, fastEMA: 5, slowEMA: 13 },
-  { index: 1, key: 'BIAS_220', title: '2. 蓄勢', basePeriod: 220, dynamicSmooth: 2, fastEMA: 12, slowEMA: 28 },
-  { index: 2, key: 'BIAS_330', title: '3. 波段', basePeriod: 330, dynamicSmooth: 2, fastEMA: 24, slowEMA: 60 },
-  { index: 3, key: 'BIAS_440', title: '4. 布局', basePeriod: 440, dynamicSmooth: 2, fastEMA: 48, slowEMA: 120 },
-  { index: 4, key: 'BIAS_660', title: '5. 自在', basePeriod: 660, dynamicSmooth: 2, fastEMA: 96, slowEMA: 240 },
+const DEFAULT_FIVE_BANDS_SMA = [
+  { index: 0, key: 'BIAS_110',  title: '1. 啟動', basePeriod: 110,  dynamicSmooth: 2, fastPeriod: 28,  slowPeriod: 55 },
+  { index: 1, key: 'BIAS_220',  title: '2. 蓄勢', basePeriod: 220,  dynamicSmooth: 2, fastPeriod: 55,  slowPeriod: 110 },
+  { index: 2, key: 'BIAS_440',  title: '3. 波段', basePeriod: 440,  dynamicSmooth: 2, fastPeriod: 110, slowPeriod: 220 },
+  { index: 3, key: 'BIAS_1080', title: '4. 布局', basePeriod: 1080, dynamicSmooth: 2, fastPeriod: 270, slowPeriod: 540 },
+  { index: 4, key: 'BIAS_2200', title: '5. 自在', basePeriod: 2200, dynamicSmooth: 2, fastPeriod: 550, slowPeriod: 1100 },
 ];
+
+const DEFAULT_FIVE_BANDS_EMA = [
+  { index: 0, key: 'BIAS_110',  title: '1. 啟動', basePeriod: 110,  dynamicSmooth: 2, fastPeriod: 5,  slowPeriod: 13 },
+  { index: 1, key: 'BIAS_220',  title: '2. 蓄勢', basePeriod: 220,  dynamicSmooth: 2, fastPeriod: 12, slowPeriod: 28 },
+  { index: 2, key: 'BIAS_440',  title: '3. 波段', basePeriod: 440,  dynamicSmooth: 2, fastPeriod: 24, slowPeriod: 60 },
+  { index: 3, key: 'BIAS_1080', title: '4. 布局', basePeriod: 1080, dynamicSmooth: 2, fastPeriod: 48, slowPeriod: 120 },
+  { index: 4, key: 'BIAS_2200', title: '5. 自在', basePeriod: 2200, dynamicSmooth: 2, fastPeriod: 96, slowPeriod: 240 },
+];
+
+const DEFAULT_FIVE_BANDS_CONFIG = DEFAULT_FIVE_BANDS_SMA;
 
 const STOCK_SCALE_PRESETS = {
   '3017': [
@@ -68,6 +78,28 @@ function calculateBandEMA(arr, period) {
   return out;
 }
 
+function calculateBandSMA(arr, period) {
+  if (!Array.isArray(arr) || period <= 0) return [];
+  const p = Math.max(1, Math.round(period));
+  const out = [];
+  let sum = 0;
+  for (let i = 0; i < arr.length; i++) {
+    const v = Number(arr[i]);
+    if (!Number.isFinite(v)) {
+      out.push(out.length > 0 ? out[out.length - 1] : 0);
+      continue;
+    }
+    sum += v;
+    if (i >= p) {
+      sum -= Number(arr[i - p]) || 0;
+      out.push(Number((sum / p).toFixed(2)));
+    } else {
+      out.push(Number((sum / (i + 1)).toFixed(2)));
+    }
+  }
+  return out;
+}
+
 function getScaleForStock(stockCode, groupIndex, rawBiasArray = []) {
   const code = String(stockCode || '').trim();
   if (STOCK_SCALE_PRESETS[code] && STOCK_SCALE_PRESETS[code][groupIndex]) {
@@ -83,11 +115,12 @@ function getScaleForStock(stockCode, groupIndex, rawBiasArray = []) {
   };
 }
 
-function calculateFiveBands(bars, customConfigs = DEFAULT_FIVE_BANDS_CONFIG, stockCode = '3017') {
+function calculateFiveBands(bars, customConfigs = DEFAULT_FIVE_BANDS_CONFIG, stockCode = '3017', maType = 'SMA') {
   if (!Array.isArray(bars) || bars.length === 0) {
     return { mainMAs: { ma9: [], ma22: [], ma220: [] }, panels: [] };
   }
   const closes = bars.map(b => Number(b.close));
+  const calcLineFn = maType === 'EMA' ? calculateBandEMA : calculateBandSMA;
 
   const panels = customConfigs.map((cfg, idx) => {
     const baseMA = calculateBandEMA(closes, cfg.basePeriod);
@@ -109,8 +142,12 @@ function calculateFiveBands(bars, customConfigs = DEFAULT_FIVE_BANDS_CONFIG, sto
       return Number(mapped.toFixed(2));
     });
 
-    const momentum = calculateBandEMA(dynamic, cfg.fastEMA).map(v => Number(v.toFixed(2)));
-    const trend = calculateBandEMA(dynamic, cfg.slowEMA).map(v => Number(v.toFixed(2)));
+    // 支援統一欄位 fastPeriod / slowPeriod，並向下相容舊版 fastSMA / fastEMA
+    const fPeriod = cfg.fastPeriod ?? cfg.fastSMA ?? cfg.fastEMA ?? (maType === 'EMA' ? 12 : 55);
+    const sPeriod = cfg.slowPeriod ?? cfg.slowSMA ?? cfg.slowEMA ?? (maType === 'EMA' ? 28 : 110);
+
+    const momentum = calcLineFn(dynamic, fPeriod);
+    const trend = calcLineFn(dynamic, sPeriod);
 
     return {
       key: cfg.key,
@@ -119,8 +156,8 @@ function calculateFiveBands(bars, customConfigs = DEFAULT_FIVE_BANDS_CONFIG, sto
       params: {
         basePeriod: cfg.basePeriod,
         dynamicSmooth: cfg.dynamicSmooth,
-        fastEMA: cfg.fastEMA,
-        slowEMA: cfg.slowEMA,
+        fastPeriod: fPeriod,
+        slowPeriod: sPeriod,
       },
       dynamic,
       momentum,
@@ -2389,25 +2426,45 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
 // ✨ 替換為多選狀態 (加入五組三線副圖選項支援)
   const [activeIndicators, setActiveIndicators] = useState(['EdwinMomentum']);
 
-  // 🌟 新增：五組三線專屬參數狀態管理（保留每一組 basePeriod、fastEMA、slowEMA 供介面微調）
+  // 🌟 五組三線計算模式：'SMA' (1/4與1/2黃金比例) 或 'EMA' (經典指數平滑)
+  const [fiveBandsMaType, setFiveBandsMaType] = useState(() => {
+    return localStorage.getItem('MY_STOCK_FIVE_BANDS_MA_TYPE') || 'SMA';
+  });
+  useEffect(() => {
+    localStorage.setItem('MY_STOCK_FIVE_BANDS_MA_TYPE', fiveBandsMaType);
+  }, [fiveBandsMaType]);
+
+  // 🌟 五組三線專屬參數狀態管理
   const [fiveBandsConfig, setFiveBandsConfig] = useState(() => {
     try {
       const saved = localStorage.getItem('MY_STOCK_FIVE_BANDS_CONFIG');
-      return saved ? JSON.parse(saved) : DEFAULT_FIVE_BANDS_CONFIG;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed[0] && parsed[0].fastPeriod === undefined) {
+          return DEFAULT_FIVE_BANDS_SMA;
+        }
+        return parsed;
+      }
+      return DEFAULT_FIVE_BANDS_SMA;
     } catch (e) {
-      return DEFAULT_FIVE_BANDS_CONFIG;
+      return DEFAULT_FIVE_BANDS_SMA;
     }
   });
   useEffect(() => {
     localStorage.setItem('MY_STOCK_FIVE_BANDS_CONFIG', JSON.stringify(fiveBandsConfig));
   }, [fiveBandsConfig]);
 
-  // 🌟 2. 接著放下方的輔助函式
+  // 切換 SMA / EMA 時同步切換為對應的預設參數組
+  const handleSwitchFiveBandsType = (newType) => {
+    setFiveBandsMaType(newType);
+    setFiveBandsConfig(newType === 'EMA' ? DEFAULT_FIVE_BANDS_EMA : DEFAULT_FIVE_BANDS_SMA);
+  };
+
   const updateBandParam = (groupIndex, field, value) => {
     setFiveBandsConfig(prev => {
       const copy = JSON.parse(JSON.stringify(prev));
       if (copy[groupIndex]) {
-        copy[groupIndex][field] = Number(value);
+        copy[groupIndex][field] = value === '' ? '' : Number(value);
       }
       return copy;
     });
@@ -4005,7 +4062,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
         const aggregated = aggregateData(rawDailyData, timeframe);
         setKlineData(analyzeSignals(aggregated, customStrategies, issuedShares, maParams, vmaParams, indicatorParams, toggles.maxVolDays, toggles.volLineAnchor)); 
     }
-  }, [rawDailyData, timeframe, customStrategies, issuedShares, maParams, vmaParams, indicatorParams, toggles.maxVolDays, toggles.volLineAnchor]);
+  }, [rawDailyData, timeframe, customStrategies, issuedShares, maParams, vmaParams, indicatorParams, toggles.maxVolDays, toggles.volLineAnchor, fiveBandsConfig, fiveBandsMaType]);
 
   const getMetricValue = (data, index, metricDef) => {
     // ✨ 升級：取出 offset (往前推幾天)，並計算出基準日 baseIndex
@@ -4072,10 +4129,11 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
     const ma1 = calculateSMA(closes, maParams?.ma1?.p || 5); const ma2 = calculateSMA(closes, maParams?.ma2?.p || 10); const ma3 = calculateSMA(closes, maParams?.ma3?.p || 20); 
     const ma4 = calculateSMA(closes, maParams?.ma4?.p || 60); const ma5 = calculateSMA(closes, maParams?.ma5?.p || 120); const ma6 = calculateSMA(closes, maParams?.ma6?.p || 240); 
     const vma1 = calculateSMA(volumes, vmaParams?.vma1?.p || 5); const vma2 = calculateSMA(volumes, vmaParams?.vma2?.p || 13); const vma3 = calculateSMA(volumes, vmaParams?.vma3?.p || 34); 
-    const fixedMv5 = calculateSMA(volumes, 5); const numShares = parseFloat(shares) || 0;
-    // 🌟 計算五組三線數據 (取得五組動態線、動能線、趨勢線與專屬刻度)
+    const fixedMv5 = calculateSMA(volumes, 5); 
+    const numShares = parseFloat(shares) || 0;
+    // 🌟 計算五組三線數據 (依據使用者選擇的 SMA 或 EMA 模式)
     const currentCode = currentViewedSymbol ? getRealSymbol(currentViewedSymbol) : '3017';
-    const fiveBandsResults = calculateFiveBands(data, fiveBandsConfig, currentCode);
+    const fiveBandsResults = calculateFiveBands(data, fiveBandsConfig, currentCode, fiveBandsMaType);
     // 🌟 動態計算融資成本線 (VWAP 算法，隨時監聽 UI 週期變化)
     const marginDays = indParams?.marginCost?.p || 60;
     const marginCostArr = [];
@@ -5496,10 +5554,46 @@ const handleOpenSectorMomentum = async () => {
                 </div>
                 {/* 🌟 五組三線專屬微調面板 */}
                 {activeIndicators.some(t => t.startsWith('BAND_')) && (
-                  <div className="bg-slate-900/90 border border-cyan-800/60 rounded-xl p-3 flex flex-col gap-2 mt-1">
-                    <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
-                      <span>🎛️</span> 五組三線 EMA 參數微調（每組三條線獨立控制）：
-                    </span>
+                  <div className="bg-slate-900/90 border border-cyan-800/60 rounded-xl p-3 flex flex-col gap-2.5 mt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                        <span>🎛️</span> 五組三線參數微調：
+                      </span>
+
+                      <div className="flex items-center gap-1.5">
+                        {/* SMA / EMA 雙模式切換按鈕 */}
+                        <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-700 text-[11px] font-bold">
+                          <button
+                            onClick={() => handleSwitchFiveBandsType('SMA')}
+                            className={`px-2.5 py-0.5 rounded-md transition-all cursor-pointer ${
+                              fiveBandsMaType === 'SMA'
+                                ? 'bg-cyan-600 text-white shadow'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            SMA (1/4·1/2比例)
+                          </button>
+                          <button
+                            onClick={() => handleSwitchFiveBandsType('EMA')}
+                            className={`px-2.5 py-0.5 rounded-md transition-all cursor-pointer ${
+                              fiveBandsMaType === 'EMA'
+                                ? 'bg-purple-600 text-white shadow'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            EMA (經典指數)
+                          </button>
+                        </div>
+
+                        <button
+                          onClick={() => setFiveBandsConfig(fiveBandsMaType === 'EMA' ? DEFAULT_FIVE_BANDS_EMA : DEFAULT_FIVE_BANDS_SMA)}
+                          className="text-[10px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-600 px-2 py-1 rounded font-bold transition-colors cursor-pointer"
+                        >
+                          🔄 重置預設
+                        </button>
+                      </div>
+                    </div>
+
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                       {fiveBandsConfig.map((zCfg, zIdx) => {
                         const isEnabled = activeIndicators.includes(`BAND_${zIdx}`);
@@ -5507,31 +5601,34 @@ const handleOpenSectorMomentum = async () => {
 
                         return (
                           <div key={zCfg.key} className="bg-slate-800/80 border border-slate-700 p-2 rounded-lg flex flex-col gap-1 text-[11px]">
-                            <div className="font-bold text-amber-300">{zCfg.title}</div>
+                            <div className="font-bold text-amber-300 flex justify-between">
+                              <span>{zCfg.title}</span>
+                              <span className="text-[10px] text-slate-400 font-mono">{fiveBandsMaType}</span>
+                            </div>
                             <div className="flex items-center justify-between">
                               <span className="text-slate-400">基期天數:</span>
                               <input 
                                 type="number" 
-                                value={zCfg.basePeriod} 
+                                value={zCfg.basePeriod ?? ''} 
                                 onChange={e => updateBandParam(zIdx, 'basePeriod', e.target.value)}
                                 className="w-14 bg-slate-950 border border-slate-600 rounded px-1 text-center text-cyan-300 font-bold"
                               />
                             </div>
                             <div className="flex items-center justify-between">
-                              <span className="text-sky-400">動能線 (Fast EMA):</span>
+                              <span className="text-sky-400">動能線 (Fast {fiveBandsMaType}):</span>
                               <input 
                                 type="number" 
-                                value={zCfg.fastEMA} 
-                                onChange={e => updateBandParam(zIdx, 'fastEMA', e.target.value)}
+                                value={zCfg.fastPeriod ?? ''} 
+                                onChange={e => updateBandParam(zIdx, 'fastPeriod', e.target.value)}
                                 className="w-14 bg-slate-950 border border-slate-600 rounded px-1 text-center text-sky-400 font-bold"
                               />
                             </div>
                             <div className="flex items-center justify-between">
-                              <span className="text-pink-400">趨勢線 (Slow EMA):</span>
+                              <span className="text-pink-400">趨勢線 (Slow {fiveBandsMaType}):</span>
                               <input 
                                 type="number" 
-                                value={zCfg.slowEMA} 
-                                onChange={e => updateBandParam(zIdx, 'slowEMA', e.target.value)}
+                                value={zCfg.slowPeriod ?? ''} 
+                                onChange={e => updateBandParam(zIdx, 'slowPeriod', e.target.value)}
                                 className="w-14 bg-slate-950 border border-slate-600 rounded px-1 text-center text-pink-400 font-bold"
                               />
                             </div>
