@@ -1,37 +1,37 @@
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, urlencode
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError
 import json
 import re
+import time
 from datetime import date, datetime, timedelta, timezone
-from concurrent.futures import ThreadPoolExecutor
 
-FM_API_URL = "https://api.finmindtrade.com/api/v4/data"
+TW = 'https://www.twse.com.tw/rwd/zh'
+OT = 'https://www.tpex.org.tw/www/zh-tw'
+MARKETS = ('上市', '上櫃')
+EMPTY = '很抱歉，沒有符合條件的資料!'
 
 
-def fetch_json_safe(url, params=None, timeout=12):
+def get_json(url, params=None):
+    """禮貌性單線程請求台灣證交所/櫃買中心官方接口，避開海外IP併發限流"""
     if params:
         url = f"{url}?{urlencode(params)}"
-    req = Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
-    try:
-        with urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
-            return json.loads(raw)
-    except HTTPError as e:
-        err_body = ""
-        try:
-            err_body = e.read().decode("utf-8")
-        except Exception:
-            pass
-        raise ValueError(f"API 請求被拒 (HTTP {e.code}): {err_body[:150]}")
+    time.sleep(0.22)  # 適度間隔，既不觸發官方防火牆限流，又能確保總耗時 < 7 秒
+    req = Request(url, headers={
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept': 'application/json, text/plain, */*',
+        'Referer': 'https://www.twse.com.tw/'
+    })
+    with urlopen(req, timeout=10) as resp:
+        raw = resp.read().decode('utf-8')
+        return json.loads(raw)
 
 
 def parse_num(val):
     if val is None:
         return None
-    s = str(val).replace(",", "").strip()
-    if not s or s in ("---", "--", "X", "除息", "除權", "除權息", ""):
+    s = str(val).replace(',', '').strip()
+    if not s or s in ('---', '--', 'X', '除息', '除權', '除權息'):
         return None
     try:
         return float(s)
@@ -39,270 +39,269 @@ def parse_num(val):
         return None
 
 
-def fetch_universe_and_latest_candidates(min_vol, require_red, require_lower_shadow):
-    """
-    透過證交所與櫃買中心官方 OpenAPI 靜態快取端點（海外連線極快 < 0.4秒），
-    取得普通股名冊並做第一波初篩（成交量、收紅、下影線），大幅縮小候選股範圍至 30~80 檔！
-    """
-    # 1. 上市與上櫃名冊（過濾股本 > 0 之 4 碼普通股）
-    roster_specs = [
-        ("上市", "https://openapi.twse.com.tw/v1/opendata/t187ap03_L", "公司代號", "公司簡稱", "實收資本額"),
-        ("上櫃", "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O", "SecuritiesCompanyCode", "CompanyAbbreviation", "Paidin.Capital.NTDollars"),
+def fetch_roster():
+    """取得上市與上櫃普通股名冊與實收資本額，回傳 {(市場, 代號): 股本}"""
+    specs = [
+        ('上市', 'https://openapi.twse.com.tw/v1/opendata/t187ap03_L', '公司代號', '公司簡稱', '實收資本額'),
+        ('上櫃', 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O', 'SecuritiesCompanyCode', 'CompanyAbbreviation', 'Paidin.Capital.NTDollars'),
     ]
-    # 2. 上市與上櫃最新收盤總表（靜態 JSON 快取，不限流）
-    quote_specs = [
-        ("上市", "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", "Code", "Name", "Open", "Highest", "Lowest", "Close", "TradeVolume"),
-        ("上櫃", "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes", "SecuritiesCompanyCode", "CompanyName", "Open", "High", "Low", "Close", "TradingShares"),
-    ]
-
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        f_r0 = executor.submit(fetch_json_safe, roster_specs[0][1])
-        f_r1 = executor.submit(fetch_json_safe, roster_specs[1][1])
-        f_q0 = executor.submit(fetch_json_safe, quote_specs[0][1])
-        f_q1 = executor.submit(fetch_json_safe, quote_specs[1][1])
-
-        r0_rows = f_r0.result()
-        r1_rows = f_r1.result()
-        q0_rows = f_q0.result()
-        q1_rows = f_q1.result()
-
-    valid_universe = {}
-    for (market, _, code_k, name_k, cap_k), rows in zip(roster_specs, [r0_rows, r1_rows]):
-        if not isinstance(rows, list):
-            continue
+    universe = {}
+    for market, url, code_k, name_k, cap_k in specs:
+        rows = get_json(url)
+        if not isinstance(rows, list) or not rows:
+            raise ValueError(f'{market}公司名冊異常')
         for r in rows:
-            code = str(r.get(code_k, "")).strip()
-            name = str(r.get(name_k, "")).strip()
+            code = str(r.get(code_k, '')).strip()
+            name = str(r.get(name_k, '')).strip()
             cap = parse_num(r.get(cap_k))
-            if not re.fullmatch(r"[1-9][0-9]{3}", code):
+            if not re.fullmatch(r'[1-9][0-9]{3}', code):
                 continue
-            if code.startswith("91"):
+            if code.startswith('91'):
                 continue
-            if re.search(r"[-－]DR\s*$", name, flags=re.IGNORECASE):
+            if re.search(r'[-－]DR\s*$', name, flags=re.IGNORECASE):
                 continue
-            if cap is not None and cap > 0:
-                valid_universe[code] = {"market": market, "name": name}
+            universe[(market, code)] = cap if cap is not None else 0.0
+    return universe
 
-    # 若選的是最新交易日，我們先從 OpenAPI 找出「成交量夠大」的活躍股清單（避免去抓冷門死魚股）
-    active_stocks = {}
-    for (market, _, ck, nk, ok, hk, lk, clk, vk), rows in zip(quote_specs, [q0_rows, q1_rows]):
-        if not isinstance(rows, list):
-            continue
+
+def fetch_daily(market, day, funds=False):
+    """抓取單日行情或法人資料，回傳 {(市場, 代號): dict}"""
+    stamp = day.strftime('%Y%m%d')
+    listed = (market == '上市')
+    if listed:
+        path = '/fund/T86' if funds else '/afterTrading/MI_INDEX'
+        key = 'selectType' if funds else 'type'
+        obj = get_json(TW + path, {'date': stamp, 'response': 'json', key: 'ALLBUT0999'})
+    else:
+        path = '/insti/dailyTrade' if funds else '/afterTrading/dailyQuotes'
+        params = {'date': day.strftime('%Y/%m/%d'), 'response': 'json'}
+        if funds:
+            params.update({'type': 'Daily', 'sect': 'AL'})
+        obj = get_json(OT + path, params)
+
+    stat = obj.get('stat')
+    if listed and stat == EMPTY:
+        return None
+    if str(stat).lower() != 'ok' or obj.get('date') != stamp:
+        return None
+
+    if listed and funds:
+        table = obj
+    elif listed:
+        table = next((t for t in obj.get('tables', []) if {'證券代號', '收盤價'} <= set(t.get('fields', []))), None)
+    else:
+        title = '三大法人買賣明細資訊' if funds else '上櫃股票行情'
+        table = next((t for t in obj.get('tables', []) if t.get('title') == title), None)
+
+    if not table:
+        return None
+    fields = table.get('fields', [])
+    rows = table.get('data', [])
+    if not rows:
+        return None
+
+    result = {}
+    if funds:
+        if not listed:
+            trio = ['買進股數', '賣出股數', '買賣超股數']
+            if fields != ['代號', '名稱', *(trio * 7), '三大法人買賣超股數合計']:
+                raise ValueError('上櫃法人欄位結構已變更')
+            for r in rows:
+                code = str(r[0]).strip()
+                f_net = parse_num(r[4])
+                t_net = parse_num(r[13])
+                result[(market, code)] = {
+                    'foreign': f_net / 1000.0 if f_net is not None else None,
+                    'trust': t_net / 1000.0 if t_net is not None else None,
+                }
+        else:
+            idx_code = fields.index('證券代號')
+            idx_f = fields.index('外陸資買賣超股數(不含外資自營商)')
+            idx_t = fields.index('投信買賣超股數')
+            for r in rows:
+                code = str(r[idx_code]).strip()
+                f_net = parse_num(r[idx_f])
+                t_net = parse_num(r[idx_t])
+                result[(market, code)] = {
+                    'foreign': f_net / 1000.0 if f_net is not None else None,
+                    'trust': t_net / 1000.0 if t_net is not None else None,
+                }
+    else:
+        if listed:
+            idx_code = fields.index('證券代號')
+            idx_name = fields.index('證券名稱')
+            idx_o = fields.index('開盤價')
+            idx_h = fields.index('最高價')
+            idx_l = fields.index('最低價')
+            idx_c = fields.index('收盤價')
+            idx_v = fields.index('成交股數')
+        else:
+            idx_code = fields.index('代號')
+            idx_name = fields.index('名稱')
+            idx_o = fields.index('開盤')
+            idx_h = fields.index('最高')
+            idx_l = fields.index('最低')
+            idx_c = fields.index('收盤')
+            idx_v = fields.index('成交股數')
+
         for r in rows:
-            code = str(r.get(ck, "")).strip()
-            if code not in valid_universe:
+            code = str(r[idx_code]).strip()
+            o = parse_num(r[idx_o])
+            h = parse_num(r[idx_h])
+            l = parse_num(r[idx_l])
+            c = parse_num(r[idx_c])
+            v = parse_num(r[idx_v])
+            if None in (o, h, l, c, v) or v <= 0:
                 continue
-            v = parse_num(r.get(vk))
-            # 只要今日或近期可能達到最小成交張數的 40% 以上，就列入候選追蹤池（防止指定歷史日期時漏掉）
-            vol_lots = (v / 1000.0) if v is not None else 0
-            if vol_lots >= max(200, min_vol * 0.4):
-                active_stocks[code] = valid_universe[code]
-
-    # 保底：若因假日或欄位變動導致 active_stocks 過少，至少保留前 150 檔或交給後續處理
-    return valid_universe, active_stocks if len(active_stocks) >= 15 else valid_universe
-
-
-def fetch_single_stock_data(code, start_date_str, end_date_str, token, need_inst):
-    """
-    使用 FinMind 免費版 100% 支援的「帶 data_id 單股查詢」：
-    同時抓該股的近 15 天日 K 與三大法人買賣超！
-    """
-    # 1. 抓日 K
-    p_params = {
-        "dataset": "TaiwanStockPrice",
-        "data_id": code,
-        "start_date": start_date_str,
-        "end_date": end_date_str,
-    }
-    if token:
-        p_params["token"] = token
-
-    p_obj = fetch_json_safe(FM_API_URL, p_params, timeout=10)
-    if p_obj.get("status") != 200:
-        raise ValueError(f"FinMind 股價查詢失敗: {p_obj.get('msg', '請確認金鑰2')}")
-    price_rows = p_obj.get("data", [])
-
-    # 2. 若需要法人條件，再抓近 5 天法人買賣超
-    inst_rows = []
-    if need_inst:
-        i_start = (date.fromisoformat(end_date_str) - timedelta(days=7)).isoformat()
-        i_params = {
-            "dataset": "TaiwanStockInstitutionalInvestorsBuySell",
-            "data_id": code,
-            "start_date": i_start,
-            "end_date": end_date_str,
-        }
-        if token:
-            i_params["token"] = token
-        i_obj = fetch_json_safe(FM_API_URL, i_params, timeout=10)
-        if i_obj.get("status") == 200:
-            inst_rows = i_obj.get("data", [])
-
-    return code, price_rows, inst_rows
+            result[(market, code)] = {
+                'name': str(r[idx_name]).strip(),
+                'open': o,
+                'high': h,
+                'low': l,
+                'close': c,
+                'vol': v / 1000.0,
+            }
+    return result
 
 
 def run_screener(params_dict):
     taipei_today = datetime.now(timezone(timedelta(hours=8))).date()
-    end_date_str = params_dict.get("date")
+    end_date_str = params_dict.get('date')
     end = date.fromisoformat(end_date_str) if end_date_str else taipei_today
     if end > taipei_today:
-        raise ValueError("查詢日期不可晚於台灣今天")
+        raise ValueError('查詢日期不可晚於台灣今天')
 
-    token = params_dict.get("token", "").strip()
-    if not token:
-        raise ValueError("請先點擊頂部「🔑 金鑰設定」，填入您自己的 FinMind 金鑰2！")
+    # 讀取前端可調式參數
+    ma_days = max(2, min(15, int(params_dict.get('maDays', 5))))
+    min_vol_ratio = float(params_dict.get('volRatio', 1.5))
+    min_vol = float(params_dict.get('minVol', 1000))
+    max_bias = float(params_dict.get('maxBias', 12.0))
+    min_prev_val = float(params_dict.get('minPrevVal', 500000))
+    inst_mode = params_dict.get('instMode', 'either')
+    require_red = params_dict.get('requireRed', 'true') == 'true'
+    require_lower_shadow = params_dict.get('requireLowerShadow', 'true') == 'true'
 
-    ma_days = max(2, min(20, int(params_dict.get("maDays", 5))))
-    min_vol_ratio = float(params_dict.get("volRatio", 1.5))
-    min_vol = float(params_dict.get("minVol", 1000))
-    max_bias = float(params_dict.get("maxBias", 12.0))
-    min_prev_val = float(params_dict.get("minPrevVal", 500000))
-    inst_mode = params_dict.get("instMode", "either")
-    require_red = params_dict.get("requireRed", "true") == "true"
-    require_lower_shadow = params_dict.get("requireLowerShadow", "true") == "true"
+    need_days = ma_days + 1  # 例如 5MA 只需要今天+前5天 = 6 個交易日（足以算今日5MA與昨日5MA）
 
-    need_days = ma_days + 2
-    start_date_str = (end - timedelta(days=28)).isoformat()
-    end_iso = end.isoformat()
+    universe = fetch_roster()
 
-    # 1. 先用台積電(2330)確認最近實際有交易的日期清單與基準日（只花 1 次 API）
-    _, ref_prices, _ = fetch_single_stock_data("2330", start_date_str, end_iso, token, False)
-    if not ref_prices or len(ref_prices) < need_days:
-        raise ValueError(f"截至 {end_iso} 尚無足夠的盤後交易資料，請確認日期是否已收盤公布")
+    dates = []
+    daily_quotes = []
+    for offset in range(25):
+        day = end - timedelta(days=offset)
+        if day.weekday() >= 5:  # 跳過週六日
+            continue
+        q_tw = fetch_daily('上市', day, funds=False)
+        q_ot = fetch_daily('上櫃', day, funds=False)
+        if q_tw is None and q_ot is None:
+            continue
+        if q_tw is None or q_ot is None:
+            raise ValueError(f'{day} 只有單一市場有行情，請確認盤後資料是否已公布')
+        merged = {**q_tw, **q_ot}
+        dates.append(day)
+        daily_quotes.append(merged)
+        if len(dates) == need_days:
+            break
 
-    # 取得最近 need_days 個交易日（由新到舊排序）
-    ref_sorted = sorted(ref_prices, key=lambda x: x["date"], reverse=True)
-    target_dates = [r["date"] for r in ref_sorted[:need_days]]
-    asof_date = target_dates[0]
+    if len(dates) < need_days:
+        raise ValueError(f'往前查 25 個曆日仍不足 {need_days} 個交易日')
 
-    # 2. 取得普通股名冊並過濾活躍量能股（大幅減少 FinMind 請求次數）
-    _, candidate_map = fetch_universe_and_latest_candidates(min_vol, require_red, require_lower_shadow)
-    candidate_codes = list(candidate_map.keys())
+    # 抓取最近兩日法人報表（僅當有設定法人條件時才抓，更省時間）
+    need_inst = (inst_mode != 'none')
+    day0_funds, day1_funds = {}, {}
+    if need_inst:
+        f0_tw = fetch_daily('上市', dates[0], funds=True)
+        f0_ot = fetch_daily('上櫃', dates[0], funds=True)
+        f1_tw = fetch_daily('上市', dates[1], funds=True)
+        f1_ot = fetch_daily('上櫃', dates[1], funds=True)
+        if any(r is None for r in (f0_tw, f0_ot, f1_tw, f1_ot)):
+            raise ValueError('最近兩個交易日的三大法人報表尚未齊全（通常於交易日 16:30 後公布），請稍後再試')
+        day0_funds = {**f0_tw, **f0_ot}
+        day1_funds = {**f1_tw, **f1_ot}
 
-    # 為了兼顧速度與免費額度，若候選股超過 180 檔，取前 180 檔活躍股
-    if len(candidate_codes) > 180:
-        candidate_codes = candidate_codes[:180]
-
-    need_inst = (inst_mode != "none")
+    today_map = daily_quotes[0]
+    yest_map = daily_quotes[1]
     records = []
 
-    def worker(code):
-        return fetch_single_stock_data(code, start_date_str, asof_date, token, need_inst)
+    for key, cap in universe.items():
+        if cap <= 0 or key not in today_map or key not in yest_map:
+            continue
 
-    # 併發查詢候選股（帶有 data_id，免費會員 100% 合法支援，不會 400）
-    with ThreadPoolExecutor(max_workers=10) as executor:
-        for code, p_rows, i_rows in executor.map(worker, candidate_codes):
-            if not p_rows or len(p_rows) < need_days:
+        t_q = today_map[key]
+        y_q = yest_map[key]
+
+        if (y_q['close'] * y_q['vol']) < min_prev_val:
+            continue
+        if t_q['vol'] < min_vol:
+            continue
+
+        closes = []
+        vols = []
+        missing = False
+        for d_idx in range(need_days):
+            q_item = daily_quotes[d_idx].get(key)
+            if not q_item:
+                missing = True
+                break
+            closes.append(q_item['close'])
+            vols.append(q_item['vol'])
+        if missing:
+            continue
+
+        ma_today = sum(closes[:ma_days]) / ma_days
+        ma_prev = sum(closes[1:ma_days + 1]) / ma_days
+        avg_vol = sum(vols[:ma_days]) / ma_days
+
+        if not (ma_today > ma_prev):
+            continue
+
+        vol_ratio = t_q['vol'] / avg_vol if avg_vol > 0 else 0
+        if not (vol_ratio > min_vol_ratio):
+            continue
+
+        bias = ((t_q['close'] - ma_today) / ma_today) * 100.0
+        if not (bias <= max_bias):
+            continue
+
+        if require_red and not (t_q['close'] > t_q['open']):
+            continue
+        if require_lower_shadow and not ((t_q['close'] - t_q['low']) > (t_q['high'] - t_q['close'])):
+            continue
+
+        foreign_2d = 0.0
+        trust_2d = 0.0
+        if need_inst:
+            f0 = day0_funds.get(key)
+            f1 = day1_funds.get(key)
+            if not f0 or not f1 or f0['foreign'] is None or f1['foreign'] is None or f0['trust'] is None or f1['trust'] is None:
                 continue
 
-            # 按日期建立查表
-            p_by_date = {}
-            for r in p_rows:
-                vol_s = float(r.get("Trading_Volume") or 0)
-                if vol_s > 0:
-                    p_by_date[r["date"]] = {
-                        "open": float(r["open"]),
-                        "high": float(r["max"]),
-                        "low": float(r["min"]),
-                        "close": float(r["close"]),
-                        "vol": vol_s / 1000.0,
-                    }
+            foreign_2d = f0['foreign'] + f1['foreign']
+            trust_2d = f0['trust'] + f1['trust']
 
-            # 檢查最近 need_days 個交易日是否皆有完整交易（不跨停牌日）
-            if any(d not in p_by_date for d in target_dates):
+            if inst_mode == 'either' and not (foreign_2d > 0 or trust_2d > 0):
+                continue
+            elif inst_mode == 'both' and not (foreign_2d > 0 and trust_2d > 0):
+                continue
+            elif inst_mode == 'foreign' and not (foreign_2d > 0):
+                continue
+            elif inst_mode == 'trust' and not (trust_2d > 0):
                 continue
 
-            t_q = p_by_date[target_dates[0]]
-            y_q = p_by_date[target_dates[1]]
+        records.append({
+            'name': t_q['name'],
+            'symbol': key[1],
+            'market': key[0],
+            'close': round(t_q['close'], 2),
+            'volume': int(round(t_q['vol'])),
+            'volRatio': round(vol_ratio, 2),
+            'bias': round(bias, 2),
+            'foreignNet': int(round(foreign_2d)),
+            'trustNet': int(round(trust_2d)),
+        })
 
-            # 1. 前日成交金額門檻
-            if (y_q["close"] * y_q["vol"]) < min_prev_val:
-                continue
-
-            # 2. 當日最小成交量
-            if t_q["vol"] < min_vol:
-                continue
-
-            closes = [p_by_date[d]["close"] for d in target_dates]
-            vols = [p_by_date[d]["vol"] for d in target_dates]
-
-            ma_today = sum(closes[:ma_days]) / ma_days
-            ma_prev = sum(closes[1:ma_days + 1]) / ma_days
-            avg_vol = sum(vols[:ma_days]) / ma_days
-
-            # 3. 均線上揚
-            if not (ma_today > ma_prev):
-                continue
-
-            # 4. 量比
-            vol_ratio = t_q["vol"] / avg_vol if avg_vol > 0 else 0
-            if not (vol_ratio > min_vol_ratio):
-                continue
-
-            # 5. 正乖離上限
-            bias = ((t_q["close"] - ma_today) / ma_today) * 100.0
-            if not (bias <= max_bias):
-                continue
-
-            # 6. K 棒收紅與下影線
-            if require_red and not (t_q["close"] > t_q["open"]):
-                continue
-            if require_lower_shadow and not ((t_q["close"] - t_q["low"]) > (t_q["high"] - t_q["close"])):
-                continue
-
-            # 7. 最近兩個交易日法人買賣超檢驗
-            foreign_2d = 0.0
-            trust_2d = 0.0
-            if need_inst:
-                inst_by_date = {}
-                for ir in i_rows:
-                    d_str = ir.get("date")
-                    if d_str not in target_dates[:2]:
-                        continue
-                    if d_str not in inst_by_date:
-                        inst_by_date[d_str] = {"foreign": 0.0, "trust": 0.0, "has_f": False, "has_t": False}
-                    nm = str(ir.get("name", "")).upper()
-                    net = (float(ir.get("buy") or 0) - float(ir.get("sell") or 0)) / 1000.0
-                    if "FOREIGN_INVESTOR" in nm or "外資" in nm:
-                        if "DEALER" not in nm and "自營" not in nm:
-                            inst_by_date[d_str]["foreign"] += net
-                            inst_by_date[d_str]["has_f"] = True
-                    elif "INVESTMENT_TRUST" in nm or "投信" in nm:
-                        inst_by_date[d_str]["trust"] += net
-                        inst_by_date[d_str]["has_t"] = True
-
-                f0 = inst_by_date.get(target_dates[0])
-                f1 = inst_by_date.get(target_dates[1])
-                if not f0 or not f1 or not (f0["has_f"] and f1["has_f"] and f0["has_t"] and f1["has_t"]):
-                    continue
-
-                foreign_2d = f0["foreign"] + f1["foreign"]
-                trust_2d = f0["trust"] + f1["trust"]
-
-                if inst_mode == "either" and not (foreign_2d > 0 or trust_2d > 0):
-                    continue
-                elif inst_mode == "both" and not (foreign_2d > 0 and trust_2d > 0):
-                    continue
-                elif inst_mode == "foreign" and not (foreign_2d > 0):
-                    continue
-                elif inst_mode == "trust" and not (trust_2d > 0):
-                    continue
-
-            meta = candidate_map[code]
-            records.append({
-                "name": meta["name"],
-                "symbol": code,
-                "market": meta["market"],
-                "close": round(t_q["close"], 2),
-                "volume": int(round(t_q["vol"])),
-                "volRatio": round(vol_ratio, 2),
-                "bias": round(bias, 2),
-                "foreignNet": int(round(foreign_2d)),
-                "trustNet": int(round(trust_2d)),
-            })
-
-    records.sort(key=lambda x: x["volume"], reverse=True)
-    return asof_date, records
+    records.sort(key=lambda x: x['volume'], reverse=True)
+    return str(dates[0]), records
 
 
 class handler(BaseHTTPRequestHandler):
@@ -313,20 +312,20 @@ class handler(BaseHTTPRequestHandler):
         try:
             asof_date, items = run_screener(params_dict)
             payload = {
-                "ok": True,
-                "asof": asof_date,
-                "count": len(items),
-                "data": items,
+                'ok': True,
+                'asof': asof_date,
+                'count': len(items),
+                'data': items,
             }
             self.send_response(200)
         except Exception as e:
             payload = {
-                "ok": False,
-                "error": f"{type(e).__name__}: {str(e)}",
+                'ok': False,
+                'error': f'{type(e).__name__}: {str(e)}',
             }
             self.send_response(400)
 
-        self.send_header("Content-type", "application/json; charset=utf-8")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header('Content-type', 'application/json; charset=utf-8')
+        self.send_header('Access-Control-Allow-Origin', '*')
         self.end_headers()
-        self.wfile.write(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+        self.wfile.write(json.dumps(payload, ensure_ascii=False).encode('utf-8'))
