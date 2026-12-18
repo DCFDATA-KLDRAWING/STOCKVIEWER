@@ -4615,8 +4615,6 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
     const mtmMaArr = calculateSMA(mtmArr, mtmMaLen);
 
     let emaFast = closes[0], emaSlow = closes[0], macdSig = 0, prevK = 50, prevD = 50;
-
-    let emaFast = closes[0], emaSlow = closes[0], macdSig = 0, prevK = 50, prevD = 50;
     let gainSum1 = 0, lossSum1 = 0, avgGain1 = 0, avgLoss1 = 0, gainSum2 = 0, lossSum2 = 0, avgGain2 = 0, avgLoss2 = 0;
     let prevTowerColor = '#ef4444'; // ✨ 記錄寶塔線顏色的狀態變數
 
