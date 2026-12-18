@@ -2480,7 +2480,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       const [indicatorParams, setIndicatorParams] = useState(() => {
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           // 預設的所有參數 (包含融資成本預設 60)
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               const defaultParams = {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    macd: { fast: 12, slow: 26, signal: 9 }, kd: { rsv: 9, k: 3, d: 3 }, rsi: { p1: 6, p2: 12 }, obv: { ma: 20 }, tower: { p: 3 }, edwinMomentum: { length: 20 }, marginCost: { p: 60 }, dmi: { p: 13 }
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    macd: { fast: 12, slow: 26, signal: 9 }, kd: { rsv: 9, k: 3, d: 3 }, rsi: { p1: 6, p2: 12 }, obv: { ma: 20 }, tower: { p: 3 }, edwinMomentum: { length: 20 }, marginCost: { p: 60 }, dmi: { p: 13 }, mtm: { p: 10, ma: 10 }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         };
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             try {
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   const saved = localStorage.getItem('MY_STOCK_INDICATOR_PARAMS');
@@ -2494,8 +2494,11 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
         if (!parsed.dmi || typeof parsed.dmi.p !== 'number' || isNaN(parsed.dmi.p)) {
           parsed.dmi = { p: 14 };
         }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          // 將舊記憶與預設值合併回傳 (保留使用者的其他設定，只修復壞掉的部分)
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  return { ...defaultParams, ...parsed, marginCost: parsed.marginCost, dmi: parsed.dmi };
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        if (!parsed.mtm || typeof parsed.mtm.p !== 'number' || isNaN(parsed.mtm.p)) {
+          parsed.mtm = { p: 10, ma: 10 };
+        }                                                
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          // 將舊記憶與預設值合併回傳 (保留使用者的其他設定，只修復壞掉的部分)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  return { ...defaultParams, ...parsed, marginCost: parsed.marginCost, dmi: parsed.dmi, mtm: parsed.mtm };
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               return defaultParams;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   } catch (e) { 
@@ -4599,6 +4602,19 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
         dmiArr[i] = { pdi, mdi, adx: adxVal };
       }
     }
+    // ==========================================
+    // 🌟 [新增] MTM 動量指標計算 (MTM = Close - Close[N], MTMMA = SMA(MTM, M))
+    // ==========================================
+    const mtmLen = Math.max(1, Math.round(indParams?.mtm?.p || 10));
+    const mtmMaLen = Math.max(1, Math.round(indParams?.mtm?.ma || 10));
+    const mtmArr = new Array(data.length).fill(null);
+
+    for (let i = mtmLen; i < data.length; i++) {
+      mtmArr[i] = data[i].close - data[i - mtmLen].close;
+    }
+    const mtmMaArr = calculateSMA(mtmArr, mtmMaLen);
+
+    let emaFast = closes[0], emaSlow = closes[0], macdSig = 0, prevK = 50, prevD = 50;
 
     let emaFast = closes[0], emaSlow = closes[0], macdSig = 0, prevK = 50, prevD = 50;
     let gainSum1 = 0, lossSum1 = 0, avgGain1 = 0, avgLoss1 = 0, gainSum2 = 0, lossSum2 = 0, avgGain2 = 0, avgLoss2 = 0;
@@ -4729,6 +4745,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
           fixedMa5: fixedMa5[i], fixedMa10: fixedMa10[i], fixedMa20: fixedMa20[i], fixedMa28: fixedMa28[i], fixedMa60: fixedMa60[i], fixedMv5: fixedMv5[i],
           marginCost: marginCostArr[i], // 🌟 動態附加融資成本
           dmi: dmiArr[i],
+          mtm: { val: mtmArr[i], ma: mtmMaArr[i] },
           fiveBandsPanels: fiveBandsResults.panels.map(p => ({
             key: p.key,
             title: p.title,
@@ -5586,7 +5603,7 @@ const handleOpenSectorMomentum = async () => {
               <span className="text-xs font-bold text-slate-400 uppercase tracking-widest shrink-0 mt-2">啟用的副圖：</span>
               <div className="flex flex-col gap-2 w-full">
                 <div className="flex flex-wrap gap-2">
-                  {['MACD', 'KD', 'RSI', 'DMI', 'OBV', 'TOWER', 'EdwinMomentum', 'BAND_0', 'BAND_1', 'BAND_2', 'BAND_3', 'BAND_4', '外資', '投信', '自營', '投+外', '資券'].map(type => (
+                  {['MACD', 'KD', 'RSI', 'DMI', 'MTM', 'OBV', 'TOWER', 'EdwinMomentum', 'BAND_0', 'BAND_1', 'BAND_2', 'BAND_3', 'BAND_4', '外資', '投信', '自營', '投+外', '資券'].map(type => (
   <label key={type} className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 text-xs rounded font-bold transition-all border ${activeIndicators.includes(type) ? 'bg-cyan-700 text-white border-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]' : 'bg-slate-800 text-slate-400 hover:bg-slate-700 border-slate-700'}`}>
     <input 
       type="checkbox" 
@@ -5759,6 +5776,35 @@ const handleOpenSectorMomentum = async () => {
                       onChange={e => setIndicatorParams({
                         ...indicatorParams,
                         dmi: { ...indicatorParams.dmi, p: e.target.value === '' ? '' : Number(e.target.value) }
+                      })}
+                      className="w-12 bg-slate-900 border border-slate-700 rounded text-amber-300 text-xs text-center outline-none focus:border-amber-500 font-bold"
+                    />
+                  </div>
+                )}
+                {/* ✨ 新增：MTM 參數調整輸入框 */}
+                {activeIndicators.includes('MTM') && (
+                  <div className="flex flex-wrap items-center gap-2 bg-slate-800/50 px-3 py-1.5 rounded-lg border border-slate-700 w-fit">
+                    <span className="text-[10px] text-slate-400 font-bold">MTM 週期 (N日)</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      value={indicatorParams.mtm?.p ?? ''}
+                      onChange={e => setIndicatorParams({
+                        ...indicatorParams,
+                        mtm: { ...indicatorParams.mtm, p: e.target.value === '' ? '' : Number(e.target.value) }
+                      })}
+                      className="w-12 bg-slate-900 border border-slate-700 rounded text-cyan-300 text-xs text-center outline-none focus:border-cyan-500 font-bold"
+                    />
+                    <span className="text-[10px] text-slate-400 font-bold ml-2">MTM 均線 (MA)</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      value={indicatorParams.mtm?.ma ?? ''}
+                      onChange={e => setIndicatorParams({
+                        ...indicatorParams,
+                        mtm: { ...indicatorParams.mtm, ma: e.target.value === '' ? '' : Number(e.target.value) }
                       })}
                       className="w-12 bg-slate-900 border border-slate-700 rounded text-amber-300 text-xs text-center outline-none focus:border-amber-500 font-bold"
                     />
@@ -10493,6 +10539,54 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                         </g>
                       );
                   })()}
+                  {/* ✨ 新增：MTM 動量指標副圖 */}
+                  {chartType === 'MTM' && (() => {
+                      let maxMtm = -Infinity, minMtm = Infinity;
+                      data.forEach(d => {
+                        if (d.mtm?.val != null) {
+                          if (d.mtm.val > maxMtm) maxMtm = d.mtm.val;
+                          if (d.mtm.val < minMtm) minMtm = d.mtm.val;
+                        }
+                        if (d.mtm?.ma != null) {
+                          if (d.mtm.ma > maxMtm) maxMtm = d.mtm.ma;
+                          if (d.mtm.ma < minMtm) minMtm = d.mtm.ma;
+                        }
+                      });
+                      const absLimit = Math.max(Math.abs(maxMtm), Math.abs(minMtm), 1) * 1.1;
+                      const getMtmY = (val) => singleIndicatorHeight / 2 - (val / absLimit) * (singleIndicatorHeight / 2 - 15);
+                      const zeroY = getMtmY(0);
+
+                      const makeMtmPath = (field) => {
+                        let isFirst = true;
+                        return data.map((d, i) => {
+                          const v = d.mtm ? d.mtm[field] : null;
+                          if (v == null || isNaN(v)) {
+                            isFirst = true;
+                            return '';
+                          }
+                          const cmd = isFirst ? 'M' : 'L';
+                          isFirst = false;
+                          return `${cmd} ${getX(i)} ${getMtmY(v)}`;
+                        }).filter(Boolean).join(' ');
+                      };
+
+                      return (
+                        <g>
+                          {/* 0 軸基準虛線 */}
+                          <line x1={0} y1={zeroY} x2={width} y2={zeroY} stroke="#475569" strokeDasharray="4,4" />
+
+                          {/* MTM (藍線) 與 MTMMA (黃線) */}
+                          <path d={makeMtmPath('val')} stroke="#38bdf8" strokeWidth="1.6" fill="none" />
+                          <path d={makeMtmPath('ma')} stroke="#facc15" strokeWidth="1.5" fill="none" />
+
+                          <text x={paddingLeft} y={15} fill="#f8fafc" fontSize="10" fontWeight="bold">
+                            MTM ({indicatorParams.mtm?.p || 10}, {indicatorParams.mtm?.ma || 10})
+                          </text>
+                          <text x={paddingLeft + 85} y={15} fill="#38bdf8" fontSize="9" fontWeight="bold">──MTM</text>
+                          <text x={paddingLeft + 125} y={15} fill="#facc15" fontSize="9" fontWeight="bold">──MA</text>
+                        </g>
+                      );
+                  })()}
 
                   {/* ✨ 新增：獨立出來的寶塔線副圖 */}
                   {chartType === 'TOWER' && (() => {
@@ -10663,6 +10757,9 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                     tooltipLines.push({ color: "#ef4444", text: `+DI： ${hoverD.dmi.pdi?.toFixed(2) || '-'}` });
                     tooltipLines.push({ color: "#22c55e", text: `-DI： ${hoverD.dmi.mdi?.toFixed(2) || '-'}` });
                     tooltipLines.push({ color: "#facc15", text: `ADX： ${hoverD.dmi.adx?.toFixed(2) || '-'}` });
+                } else if (activeIndicators.includes('MTM') && hoverD?.mtm) {
+                    tooltipLines.push({ color: "#38bdf8", text: `MTM： ${hoverD.mtm.val?.toFixed(2) || '-'}` });
+                    tooltipLines.push({ color: "#facc15", text: `MTMMA： ${hoverD.mtm.ma?.toFixed(2) || '-'}` });
                 } else if (activeIndicators === 'OBV') {
                     tooltipLines.push({ color: "#eab308", text: `OBV： ${hoverD?.obv}` });
                     tooltipLines.push({ color: "#38bdf8", text: `MA： ${hoverD?.obvMa?.toFixed(0) || '-'}` });
@@ -10853,6 +10950,20 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                         <text x="2" y={getDmiY(80)} fill="#94a3b8" fontSize="10" fontWeight="bold" dominantBaseline="middle">80</text>
                         <text x="2" y={getDmiY(50)} fill="#94a3b8" fontSize="10" fontWeight="bold" dominantBaseline="middle">50</text>
                         <text x="2" y={getDmiY(20)} fill="#94a3b8" fontSize="10" fontWeight="bold" dominantBaseline="middle">20</text>
+                      </>);
+                  })()}
+                  {chartType === 'MTM' && (() => {
+                      let maxMtm = -Infinity, minMtm = Infinity;
+                      data.forEach(d => {
+                        if (d.mtm?.val != null) { if (d.mtm.val > maxMtm) maxMtm = d.mtm.val; if (d.mtm.val < minMtm) minMtm = d.mtm.val; }
+                        if (d.mtm?.ma != null) { if (d.mtm.ma > maxMtm) maxMtm = d.mtm.ma; if (d.mtm.ma < minMtm) minMtm = d.mtm.ma; }
+                      });
+                      const absLimit = Math.max(Math.abs(maxMtm), Math.abs(minMtm), 1) * 1.1;
+                      const getMtmY = (val) => singleIndicatorHeight / 2 - (val / absLimit) * (singleIndicatorHeight / 2 - 15);
+                      return (<>
+                        <text x="2" y={getMtmY(absLimit * 0.8)} fill="#94a3b8" fontSize="9" fontWeight="bold" dominantBaseline="middle">{(absLimit * 0.8).toFixed(1)}</text>
+                        <text x="2" y={getMtmY(0)} fill="#94a3b8" fontSize="10" fontWeight="bold" dominantBaseline="middle">0</text>
+                        <text x="2" y={getMtmY(-absLimit * 0.8)} fill="#94a3b8" fontSize="9" fontWeight="bold" dominantBaseline="middle">{(-absLimit * 0.8).toFixed(1)}</text>
                       </>);
                   })()}
 
