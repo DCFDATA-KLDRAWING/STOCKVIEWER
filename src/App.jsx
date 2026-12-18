@@ -2492,7 +2492,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 // 🛡️ 自動補齊舊記憶缺少的 dmi 欄位
         if (!parsed.dmi || typeof parsed.dmi.p !== 'number' || isNaN(parsed.dmi.p)) {
-          parsed.dmi = { p: 14 };
+          parsed.dmi = { p: 13 };
         }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         if (!parsed.mtm || typeof parsed.mtm.p !== 'number' || isNaN(parsed.mtm.p)) {
           parsed.mtm = { p: 10, ma: 10 };
@@ -7299,13 +7299,20 @@ const TrendChart = ({ data, timeframe, stockName, toggles, showFvgIndicator, set
       finalIdxFromEnd = data.length - 1 - snappedIdx; 
     }
     
-    return { idxFromEnd: finalIdxFromEnd, price: finalPrice, rawX: pos.x, rawY: pos.y, exactIdx: snappedIdx };
+    // 🌟 關鍵新增：一併回傳這根 K 棒的日期 (若是未來空白區則為 null)
+    const pointDate = d ? d.date : null;
+    return { idxFromEnd: finalIdxFromEnd, price: finalPrice, date: pointDate, rawX: pos.x, rawY: pos.y, exactIdx: snappedIdx };
   };
 
  
   const resolvePoint = (pt) => { 
-    // 💡 畫線工具的座標也全自動對齊到新引擎
-    const absoluteIndex = data.length - 1 - pt.idxFromEnd;
+    let absoluteIndex;
+    if (pt.date && data && data.length > 0) {
+      const foundIdx = data.findIndex(d => d.date === pt.date);
+      absoluteIndex = foundIdx !== -1 ? foundIdx : (data.length - 1 - pt.idxFromEnd);
+    } else {
+      absoluteIndex = data.length - 1 - pt.idxFromEnd;
+    }
     const x = getX(absoluteIndex); 
     return { x, y: getY(pt.price), price: pt.price }; 
   };
@@ -7400,7 +7407,7 @@ const TrendChart = ({ data, timeframe, stockName, toggles, showFvgIndicator, set
 
     if (activeTool === 'edit' || activeTool === 'eraser') return; 
 
-    const newPt = { idxFromEnd: snap.idxFromEnd, price: snap.price };
+    const newPt = { idxFromEnd: snap.idxFromEnd, price: snap.price, date: snap.date };
     setHoverPoint(newPt); 
 
     if (activeTool === 'text') {
@@ -7484,24 +7491,27 @@ const TrendChart = ({ data, timeframe, stockName, toggles, showFvgIndicator, set
       const newDrawings = drawings.map(d => {
         if (d.id === editingPoint.id) {
           if (editingPoint.pointIdx === 'whole') {
-             const dIdx = snap.idxFromEnd - editingPoint.startPt.idxFromEnd; const dPrice = snap.price - editingPoint.startPt.price;
-             const newPts = editingPoint.originalPoints.map(p => ({ idxFromEnd: p.idxFromEnd + dIdx, price: p.price + dPrice }));
-             return { ...d, points: newPts };
-          } else {
-             const newPts = [...d.points]; newPts[editingPoint.pointIdx] = { idxFromEnd: snap.idxFromEnd, price: snap.price };
-             return { ...d, points: newPts };
-          }
+   const dIdx = snap.idxFromEnd - editingPoint.startPt.idxFromEnd;
+   const dPrice = snap.price - editingPoint.startPt.price;
+   const newPts = editingPoint.originalPoints.map(p => {
+     const newIdxFromEnd = p.idxFromEnd + dIdx;
+     const absIdx = Math.round(data.length - 1 - newIdxFromEnd);
+     const newDate = (absIdx >= 0 && absIdx < data.length) ? data[absIdx].date : null;
+     return { idxFromEnd: newIdxFromEnd, price: p.price + dPrice, date: newDate };
+   });
+   return { ...d, points: newPts };
+}
         }
         return d;
       });
       setDrawings(newDrawings);
     } else {
-      setCrosshair(null); setHoverPoint({ idxFromEnd: snap.idxFromEnd, price: snap.price });
+      setCrosshair(null); setHoverPoint({ idxFromEnd: snap.idxFromEnd, price: snap.price, date: snap.date });
       if (activeTool === 'pen' && isDrawingDrag) {
          setDraftPoints(prev => {
             const lastPt = prev[prev.length - 1];
             if (lastPt && lastPt.idxFromEnd === snap.idxFromEnd && Math.abs(lastPt.price - snap.price) < 0.001) return prev;
-            return [...prev, { idxFromEnd: snap.idxFromEnd, price: snap.price }];
+            return [...prev, { idxFromEnd: snap.idxFromEnd, price: snap.price, date: snap.date }];
          });
       }
     }
