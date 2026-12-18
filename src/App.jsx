@@ -2480,7 +2480,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       const [indicatorParams, setIndicatorParams] = useState(() => {
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           // 預設的所有參數 (包含融資成本預設 60)
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               const defaultParams = {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    macd: { fast: 12, slow: 26, signal: 9 }, kd: { rsv: 9, k: 3, d: 3 }, rsi: { p1: 6, p2: 12 }, obv: { ma: 20 }, tower: { p: 3 }, edwinMomentum: { length: 20 }, marginCost: { p: 60 }
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    macd: { fast: 12, slow: 26, signal: 9 }, kd: { rsv: 9, k: 3, d: 3 }, rsi: { p1: 6, p2: 12 }, obv: { ma: 20 }, tower: { p: 3 }, edwinMomentum: { length: 20 }, marginCost: { p: 60 }, dmi: { p: 14 }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         };
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             try {
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   const saved = localStorage.getItem('MY_STOCK_INDICATOR_PARAMS');
@@ -2490,8 +2490,12 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 if (!parsed.marginCost || typeof parsed.marginCost.p !== 'number' || isNaN(parsed.marginCost.p)) {
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           parsed.marginCost = { p: 60 };
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   }
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                // 🛡️ 自動補齊舊記憶缺少的 dmi 欄位
+        if (!parsed.dmi || typeof parsed.dmi.p !== 'number' || isNaN(parsed.dmi.p)) {
+          parsed.dmi = { p: 14 };
+        }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           // 將舊記憶與預設值合併回傳 (保留使用者的其他設定，只修復壞掉的部分)
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  return { ...defaultParams, ...parsed, marginCost: parsed.marginCost };
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  return { ...defaultParams, ...parsed, marginCost: parsed.marginCost, dmi: parsed.dmi };
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               return defaultParams;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   } catch (e) { 
@@ -4539,6 +4543,62 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
         }
         edwinMomArr.push(momentumVal);
     }
+    // ==========================================
+    // 🌟 [新增] DMI 趨向指標計算 (+DI, -DI, ADX) - 標準 Wilder 平滑法
+    // ==========================================
+    const dmiLen = Math.max(2, Math.round(indParams?.dmi?.p || 14));
+    const dmiArr = new Array(data.length).fill(null);
+    let trSmooth = 0, pdmSmooth = 0, mdmSmooth = 0;
+    const dxList = [];
+    let adxVal = null;
+
+    for (let i = 1; i < data.length; i++) {
+      const curr = data[i];
+      const prev = data[i - 1];
+      const upMove = curr.high - prev.high;
+      const downMove = prev.low - curr.low;
+
+      const pdm = (upMove > downMove && upMove > 0) ? upMove : 0;
+      const mdm = (downMove > upMove && downMove > 0) ? downMove : 0;
+      const tr = Math.max(
+        curr.high - curr.low,
+        Math.abs(curr.high - prev.close),
+        Math.abs(curr.low - prev.close)
+      );
+
+      if (i <= dmiLen) {
+        trSmooth += tr;
+        pdmSmooth += pdm;
+        mdmSmooth += mdm;
+        if (i === dmiLen) {
+          const pdi = trSmooth > 0 ? (pdmSmooth / trSmooth) * 100 : 0;
+          const mdi = trSmooth > 0 ? (mdmSmooth / trSmooth) * 100 : 0;
+          const diSum = pdi + mdi;
+          const dx = diSum > 0 ? (Math.abs(pdi - mdi) / diSum) * 100 : 0;
+          dxList.push(dx);
+          dmiArr[i] = { pdi, mdi, adx: null };
+        }
+      } else {
+        trSmooth = trSmooth - (trSmooth / dmiLen) + tr;
+        pdmSmooth = pdmSmooth - (pdmSmooth / dmiLen) + pdm;
+        mdmSmooth = mdmSmooth - (mdmSmooth / dmiLen) + mdm;
+
+        const pdi = trSmooth > 0 ? (pdmSmooth / trSmooth) * 100 : 0;
+        const mdi = trSmooth > 0 ? (mdmSmooth / trSmooth) * 100 : 0;
+        const diSum = pdi + mdi;
+        const dx = diSum > 0 ? (Math.abs(pdi - mdi) / diSum) * 100 : 0;
+
+        if (adxVal === null) {
+          dxList.push(dx);
+          if (dxList.length === dmiLen) {
+            adxVal = dxList.reduce((a, b) => a + b, 0) / dmiLen;
+          }
+        } else {
+          adxVal = ((adxVal * (dmiLen - 1)) + dx) / dmiLen;
+        }
+        dmiArr[i] = { pdi, mdi, adx: adxVal };
+      }
+    }
 
     let emaFast = closes[0], emaSlow = closes[0], macdSig = 0, prevK = 50, prevD = 50;
     let gainSum1 = 0, lossSum1 = 0, avgGain1 = 0, avgLoss1 = 0, gainSum2 = 0, lossSum2 = 0, avgGain2 = 0, avgLoss2 = 0;
@@ -4668,6 +4728,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
           ...current, ma1: ma1[i], ma2: ma2[i], ma3: ma3[i], ma4: ma4[i], ma5: ma5[i], ma6: ma6[i], bias5, bias10, bias20, bias60, vma1: vma1[i], vma2: vma2[i], vma3: vma3[i], 
           fixedMa5: fixedMa5[i], fixedMa10: fixedMa10[i], fixedMa20: fixedMa20[i], fixedMa28: fixedMa28[i], fixedMa60: fixedMa60[i], fixedMv5: fixedMv5[i],
           marginCost: marginCostArr[i], // 🌟 動態附加融資成本
+          dmi: dmiArr[i],
           fiveBandsPanels: fiveBandsResults.panels.map(p => ({
             key: p.key,
             title: p.title,
@@ -5525,7 +5586,7 @@ const handleOpenSectorMomentum = async () => {
               <span className="text-xs font-bold text-slate-400 uppercase tracking-widest shrink-0 mt-2">啟用的副圖：</span>
               <div className="flex flex-col gap-2 w-full">
                 <div className="flex flex-wrap gap-2">
-                  {['MACD', 'KD', 'RSI', 'OBV', 'TOWER', 'EdwinMomentum', 'BAND_0', 'BAND_1', 'BAND_2', 'BAND_3', 'BAND_4', '外資', '投信', '自營', '投+外', '資券'].map(type => (
+                  {['MACD', 'KD', 'RSI', 'DMI', 'OBV', 'TOWER', 'EdwinMomentum', 'BAND_0', 'BAND_1', 'BAND_2', 'BAND_3', 'BAND_4', '外資', '投信', '自營', '投+外', '資券'].map(type => (
   <label key={type} className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 text-xs rounded font-bold transition-all border ${activeIndicators.includes(type) ? 'bg-cyan-700 text-white border-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]' : 'bg-slate-800 text-slate-400 hover:bg-slate-700 border-slate-700'}`}>
     <input 
       type="checkbox" 
@@ -5684,6 +5745,23 @@ const handleOpenSectorMomentum = async () => {
                   <div className="flex items-center gap-2 bg-slate-800/50 px-3 py-1.5 rounded-lg border border-slate-700 w-fit">
                     <span className="text-[10px] text-slate-400 font-bold">寶塔線參數 (N日)</span>
                     <input type="number" value={indicatorParams.tower?.p || 3} onChange={e => setIndicatorParams({...indicatorParams, tower: {...indicatorParams.tower, p: Number(e.target.value)}})} className="w-10 bg-slate-900 border border-slate-700 rounded text-cyan-300 text-xs text-center outline-none focus:border-cyan-500" />
+                  </div>
+                )}
+                {/* ✨ 新增：DMI 參數調整輸入框 */}
+                {activeIndicators.includes('DMI') && (
+                  <div className="flex items-center gap-2 bg-slate-800/50 px-3 py-1.5 rounded-lg border border-slate-700 w-fit">
+                    <span className="text-[10px] text-slate-400 font-bold">DMI 週期 (N日)</span>
+                    <input
+                      type="number"
+                      min="2"
+                      max="100"
+                      value={indicatorParams.dmi?.p ?? ''}
+                      onChange={e => setIndicatorParams({
+                        ...indicatorParams,
+                        dmi: { ...indicatorParams.dmi, p: e.target.value === '' ? '' : Number(e.target.value) }
+                      })}
+                      className="w-12 bg-slate-900 border border-slate-700 rounded text-amber-300 text-xs text-center outline-none focus:border-amber-500 font-bold"
+                    />
                   </div>
                 )}
               </div>
@@ -10377,6 +10455,44 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                                   
                               </g>);
                   })()}
+                  {/* ✨ TrendChart 副圖繪製區：新增 DMI 趨向指標 */}
+                  {chartType === 'DMI' && (() => {
+                      const getDmiY = (val) => singleIndicatorHeight - (val / 100) * (singleIndicatorHeight - 20) - 10;
+                      const makeDmiPath = (field) => {
+                        let isFirst = true;
+                        return data.map((d, i) => {
+                          const v = d.dmi ? d.dmi[field] : null;
+                          if (v == null || isNaN(v)) {
+                            isFirst = true;
+                            return '';
+                          }
+                          const cmd = isFirst ? 'M' : 'L';
+                          isFirst = false;
+                          return `${cmd} ${getX(i)} ${getDmiY(v)}`;
+                        }).filter(Boolean).join(' ');
+                      };
+
+                      return (
+                        <g>
+                          {/* 80 / 50 / 20 輔助虛線 */}
+                          <line x1={0} y1={getDmiY(80)} x2={width} y2={getDmiY(80)} stroke="#1e293b" strokeDasharray="4,4" />
+                          <line x1={0} y1={getDmiY(50)} x2={width} y2={getDmiY(50)} stroke="#1e293b" strokeDasharray="4,4" />
+                          <line x1={0} y1={getDmiY(20)} x2={width} y2={getDmiY(20)} stroke="#334155" strokeDasharray="4,4" />
+
+                          {/* +DI (紅)、-DI (綠)、ADX (黃) */}
+                          <path d={makeDmiPath('pdi')} stroke="#ef4444" strokeWidth="1.5" fill="none" />
+                          <path d={makeDmiPath('mdi')} stroke="#22c55e" strokeWidth="1.5" fill="none" />
+                          <path d={makeDmiPath('adx')} stroke="#facc15" strokeWidth="1.8" fill="none" />
+
+                          <text x={paddingLeft} y={15} fill="#f8fafc" fontSize="10" fontWeight="bold">
+                            DMI ({indicatorParams.dmi?.p || 14})
+                          </text>
+                          <text x={paddingLeft + 55} y={15} fill="#ef4444" fontSize="9" fontWeight="bold">+DI</text>
+                          <text x={paddingLeft + 80} y={15} fill="#22c55e" fontSize="9" fontWeight="bold">-DI</text>
+                          <text x={paddingLeft + 105} y={15} fill="#facc15" fontSize="9" fontWeight="bold">ADX</text>
+                        </g>
+                      );
+                  })()}
 
                   {/* ✨ 新增：獨立出來的寶塔線副圖 */}
                   {chartType === 'TOWER' && (() => {
@@ -10543,6 +10659,10 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                 } else if (activeIndicators === 'RSI') {
                     tooltipLines.push({ color: "#ec4899", text: `RSI(${indicatorParams.rsi.p1})： ${hoverD?.rsi?.rsi1?.toFixed(2) || '-'}` });
                     tooltipLines.push({ color: "#38bdf8", text: `RSI(${indicatorParams.rsi.p2})： ${hoverD?.rsi?.rsi2?.toFixed(2) || '-'}` });
+                } else if (activeIndicators.includes('DMI') && hoverD?.dmi) {
+                    tooltipLines.push({ color: "#ef4444", text: `+DI： ${hoverD.dmi.pdi?.toFixed(2) || '-'}` });
+                    tooltipLines.push({ color: "#22c55e", text: `-DI： ${hoverD.dmi.mdi?.toFixed(2) || '-'}` });
+                    tooltipLines.push({ color: "#facc15", text: `ADX： ${hoverD.dmi.adx?.toFixed(2) || '-'}` });
                 } else if (activeIndicators === 'OBV') {
                     tooltipLines.push({ color: "#eab308", text: `OBV： ${hoverD?.obv}` });
                     tooltipLines.push({ color: "#38bdf8", text: `MA： ${hoverD?.obvMa?.toFixed(0) || '-'}` });
@@ -10723,6 +10843,16 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                         <text x="2" y={getRsiY(80)} fill="#94a3b8" fontSize="10" fontWeight="bold" dominantBaseline="middle">80</text>
                         <text x="2" y={getRsiY(50)} fill="#94a3b8" fontSize="10" fontWeight="bold" dominantBaseline="middle">50</text>
                         <text x="2" y={getRsiY(20)} fill="#94a3b8" fontSize="10" fontWeight="bold" dominantBaseline="middle">20</text>
+                      </>);
+                  })()}
+
+                  {/* ✨ 右側固定 Y 軸刻度區：補上 DMI 80/50/20 */}
+                  {chartType === 'DMI' && (() => {
+                      const getDmiY = (val) => singleIndicatorHeight - (val / 100) * (singleIndicatorHeight - 20) - 10;
+                      return (<>
+                        <text x="2" y={getDmiY(80)} fill="#94a3b8" fontSize="10" fontWeight="bold" dominantBaseline="middle">80</text>
+                        <text x="2" y={getDmiY(50)} fill="#94a3b8" fontSize="10" fontWeight="bold" dominantBaseline="middle">50</text>
+                        <text x="2" y={getDmiY(20)} fill="#94a3b8" fontSize="10" fontWeight="bold" dominantBaseline="middle">20</text>
                       </>);
                   })()}
 
