@@ -13,19 +13,19 @@ import { PQDynamicPlaybackModal } from './components/PQDynamicPlaybackModal';
 // 🌟 五組三線核心計算模組（支援 SMA 黃金比例 / EMA 經典雙模式切換）
 // ==============================================================================
 const DEFAULT_FIVE_BANDS_SMA = [
-  { index: 0, key: 'BIAS_110',  title: '1. 啟動', basePeriod: 110,  dynamicSmooth: 2, fastPeriod: 33,  slowPeriod: 55 },
-  { index: 1, key: 'BIAS_220',  title: '2. 蓄勢', basePeriod: 220,  dynamicSmooth: 2, fastPeriod: 55,  slowPeriod: 110 },
-  { index: 2, key: 'BIAS_450',  title: '3. 波段', basePeriod: 450,  dynamicSmooth: 2, fastPeriod: 110, slowPeriod: 220 },
-  { index: 3, key: 'BIAS_1100', title: '4. 布局', basePeriod: 1100, dynamicSmooth: 2, fastPeriod: 220, slowPeriod: 470 },
-  { index: 4, key: 'BIAS_2400', title: '5. 自在', basePeriod: 2400, dynamicSmooth: 2, fastPeriod: 470, slowPeriod: 1215 },
+  { index: 0, key: 'BIAS_110',  title: '1. 啟動', basePeriod: 110,  dynamicSmooth: 1, fastPeriod: 33,  slowPeriod: 55 },
+  { index: 1, key: 'BIAS_220',  title: '2. 蓄勢', basePeriod: 220,  dynamicSmooth: 1, fastPeriod: 55,  slowPeriod: 110 },
+  { index: 2, key: 'BIAS_450',  title: '3. 波段', basePeriod: 450,  dynamicSmooth: 1, fastPeriod: 110, slowPeriod: 220 },
+  { index: 3, key: 'BIAS_1100', title: '4. 布局', basePeriod: 1100, dynamicSmooth: 1, fastPeriod: 220, slowPeriod: 470 },
+  { index: 4, key: 'BIAS_2400', title: '5. 自在', basePeriod: 2400, dynamicSmooth: 1, fastPeriod: 470, slowPeriod: 1215 },
 ];
 
 const DEFAULT_FIVE_BANDS_EMA = [
-  { index: 0, key: 'BIAS_110',  title: '1. 啟動', basePeriod: 110,  dynamicSmooth: 2, fastPeriod: 5,  slowPeriod: 13 },
-  { index: 1, key: 'BIAS_220',  title: '2. 蓄勢', basePeriod: 220,  dynamicSmooth: 2, fastPeriod: 12, slowPeriod: 28 },
-  { index: 2, key: 'BIAS_450',  title: '3. 波段', basePeriod: 450,  dynamicSmooth: 2, fastPeriod: 24, slowPeriod: 60 },
-  { index: 3, key: 'BIAS_1100', title: '4. 布局', basePeriod: 1100, dynamicSmooth: 2, fastPeriod: 48, slowPeriod: 120 },
-  { index: 4, key: 'BIAS_2400', title: '5. 自在', basePeriod: 2400, dynamicSmooth: 2, fastPeriod: 96, slowPeriod: 240 },
+  { index: 0, key: 'BIAS_110',  title: '1. 啟動', basePeriod: 110,  dynamicSmooth: 1, fastPeriod: 5,  slowPeriod: 13 },
+  { index: 1, key: 'BIAS_220',  title: '2. 蓄勢', basePeriod: 220,  dynamicSmooth: 1, fastPeriod: 12, slowPeriod: 28 },
+  { index: 2, key: 'BIAS_450',  title: '3. 波段', basePeriod: 450,  dynamicSmooth: 1, fastPeriod: 24, slowPeriod: 60 },
+  { index: 3, key: 'BIAS_1100', title: '4. 布局', basePeriod: 1100, dynamicSmooth: 1, fastPeriod: 48, slowPeriod: 120 },
+  { index: 4, key: 'BIAS_2400', title: '5. 自在', basePeriod: 2400, dynamicSmooth: 1, fastPeriod: 96, slowPeriod: 240 },
 ];
 
 const DEFAULT_FIVE_BANDS_CONFIG = DEFAULT_FIVE_BANDS_SMA;
