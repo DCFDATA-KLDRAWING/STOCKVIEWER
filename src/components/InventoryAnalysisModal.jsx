@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import CycleP3P1Panel from './CycleP3P1Panel';
 import P4DepCalendarPanel from './P4DepCalendarPanel';
+import FinancialSummaryPanel from './FinancialSummaryPanel';
 // --- 高階 SVG 雙軸圖表元件 (存銷比與營收) ---
 const AdvancedInventoryRatioChart = ({ monthlyData, quarterlyData, currencyUnit }) => {
   if (!monthlyData || monthlyData.length === 0) return null;
@@ -742,6 +743,9 @@ export default function InventoryAnalysisModal({ isOpen, onClose, initialSymbol 
                 quarterlyData={result.p3QuarterlyData || []}
                 monthlyRev={result.monthlyRevYoY || []}
               />
+
+              {/* 🧾 財報分析總結（六模組燈號總覽） */}
+              <FinancialSummaryPanel result={result} />
             </div>
           )}
         </div>
