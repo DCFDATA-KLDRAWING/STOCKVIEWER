@@ -201,20 +201,6 @@ export default function CycleP3P1Panel({
                 FinMind 資產負債表僅提供「存貨總額（Inventories）」，不含原料／在製品／製成品細項（位於財報附註），故本版不顯示該訊號與假 0%。
               </p>
             </div>
-
-            {/* 3. 存貨銷售比 + 12 季 min-max / 中位數 / 百分位 */}
-            <BarSeriesChart
-              title="3. 存貨銷售比（存貨 ÷ 單季營收）"
-              subtitle={
-                p3.invSalesStats
-                  ? `區間 ${p3.invSalesStats.min.toFixed(2)}–${p3.invSalesStats.max.toFixed(2)}｜中位數 ${p3.invSalesStats.median.toFixed(2)}｜目前 PR${p3.invSalesStats.percentile}`
-                  : '資料不足'
-              }
-              data={p3.series}
-              valueKey="invToSales"
-              color="#38bdf8"
-              highlightLast={p3.flags.invToSalesBackHealthy}
-            />
           </>
         )}
       </div>

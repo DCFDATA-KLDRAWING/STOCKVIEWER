@@ -725,27 +725,13 @@ export default function InventoryAnalysisModal({ isOpen, onClose, initialSymbol 
                 quarterlyData={result.quarterlyData} 
               />
 
-              {/* 景氣波浪圖與 DCF 指引 */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
-                  <div className="text-xs font-bold text-zinc-300 mb-2">當前循環位階</div>
-                  <CycleWaveMap activeStage={result.cycleStage} />
-                  <p className="mt-3 text-xs text-zinc-400 leading-relaxed bg-zinc-800/60 p-2.5 rounded border border-zinc-700/60">
-                    <strong className="text-zinc-200">依據：</strong>{result.cycleAnalysis}
-                  </p>
-                </div>
-
-                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col justify-between">
-                  <div>
-                    <div className="text-xs font-bold text-pink-400 mb-2">💡 DCF 估值參數建議</div>
-                    <p className="text-xs text-zinc-200 leading-relaxed bg-zinc-800/60 p-3 rounded border border-zinc-700/60">
-                      {result.dcfAdvice}
-                    </p>
-                  </div>
-                  <div className="mt-3 text-[11px] text-amber-300/80 bg-amber-950/20 p-2 rounded border border-amber-800/40">
-                    提示：存銷比桃紅線高檔急升代表庫存堆積，此時反推隱含成長率若過高宜居高思危。
-                  </div>
-                </div>
+              {/* 景氣波浪圖 */}
+              <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+                <div className="text-xs font-bold text-zinc-300 mb-2">當前循環位階</div>
+                <CycleWaveMap activeStage={result.cycleStage} />
+                <p className="mt-3 text-xs text-zinc-400 leading-relaxed bg-zinc-800/60 p-2.5 rounded border border-zinc-700/60">
+                  <strong className="text-zinc-200">依據：</strong>{result.cycleAnalysis}
+                </p>
               </div>
 
               {/* 🌟 循環課整合第一批：P3 合約負債與存貨結構 ＋ P1 動能拆解標籤 */}
