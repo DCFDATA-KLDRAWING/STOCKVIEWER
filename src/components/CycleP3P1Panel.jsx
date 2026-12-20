@@ -17,13 +17,13 @@ const BarSeriesChart = ({ title, subtitle, data = [], valueKey, unit = '', color
         {subtitle && <span className="text-[10px] text-slate-400">{subtitle}</span>}
       </div>
       <div className="overflow-x-auto pb-1">
-        <div className="flex items-end gap-1.5 min-w-[420px] h-28 pt-3 px-1">
+        <div className="flex items-end gap-1.5 min-w-[480px] h-28 pt-3 px-1 pr-4">
           {data.map((d, i) => {
             const v = d[valueKey];
             const isLast = i === data.length - 1;
             const hPct = v !== null && maxVal > 0 ? Math.max(4, (v / maxVal) * 100) : 0;
             return (
-              <div key={d.quarter} className="flex-1 flex flex-col items-center gap-1 min-w-[28px]">
+              <div key={d.quarter} className="flex-1 flex flex-col items-center gap-1 min-w-[34px] shrink-0">
                 <span className="text-[9px] text-slate-400 font-mono truncate max-w-full">
                   {v === null ? '-' : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v}
                   {v !== null && unit}
@@ -38,7 +38,7 @@ const BarSeriesChart = ({ title, subtitle, data = [], valueKey, unit = '', color
                     }}
                   />
                 </div>
-                <span className={`text-[9px] font-mono ${isLast ? 'text-amber-300 font-bold' : 'text-slate-500'}`}>
+                <span className={`text-[9px] font-mono whitespace-nowrap ${isLast ? 'text-amber-300 font-bold' : 'text-slate-500'}`}>
                   {String(d.quarter).replace(/^20/, '')}
                 </span>
               </div>

@@ -318,3 +318,277 @@ export function computeP1Momentum({ monthlyRev = [], quarterlyGM = [] }) {
     signals,
   };
 }
+
+/**
+ * ----------------------------------------------------------------------------
+ * P4：折舊日曆（月標記）退場雷達（純規則計算，零 AI 呼叫）
+ * ----------------------------------------------------------------------------
+ */
+export const P4_THRESHOLDS = {
+  DEP_JUMP_QOQ_PCT: 15,      // 單季折舊季增 > 15% 視為跳升
+  DEP_JUMP_YOY_PCT: 20,      // 單季折舊年增 > 20% 視為跳升
+  WATCH_GAP_FLOOR: -10,      // gap < -10 個百分點進入危險門檻
+  CAPEX_DEP_HIGH: 1.5,       // > 1.5 擴產期
+  CAPEX_DEP_LOW: 1.0,        // < 1.0 收縮／吃老本
+  MIN_QUARTERS: 8,           // 折舊或 CapEx 至少需 8 季
+  MIN_MONTHS: 13,            // 月營收至少需 13 個月
+};
+
+const monthToQuarter = (ym) => {
+  if (!ym || typeof ym !== 'string') return '';
+  const parts = ym.split(/[-/]/);
+  if (parts.length < 2) return '';
+  const y = parts[0];
+  const m = parseInt(parts[1], 10);
+  if (!Number.isFinite(m)) return '';
+  return `${y}Q${Math.ceil(m / 3)}`;
+};
+
+/**
+ * @param {Object} params
+ * @param {Array} params.quarterlyData 由舊到新排序的季報陣列，含 { quarter, depreciation, capex }
+ * @param {Array} params.monthlyRev    由舊到新排序的月營收 YoY 陣列，含 { ym, yoy }
+ */
+export function computeP4DepCalendar({ quarterlyData = [], monthlyRev = [] }) {
+  const signals = [];
+
+  const validDepQ = quarterlyData.filter((q) => safeNum(q.depreciation) !== null);
+  const validCapexQ = quarterlyData.filter((q) => safeNum(q.capex) !== null);
+  const validMonths = monthlyRev.filter((m) => safeNum(m.yoy) !== null);
+
+  if (
+    validDepQ.length < P4_THRESHOLDS.MIN_QUARTERS ||
+    validCapexQ.length < P4_THRESHOLDS.MIN_QUARTERS ||
+    validMonths.length < P4_THRESHOLDS.MIN_MONTHS
+  ) {
+    return {
+      status: 'insufficient',
+      message: `資料不足（折舊/CapEx 需至少 ${P4_THRESHOLDS.MIN_QUARTERS} 季、月營收需至少 ${P4_THRESHOLDS.MIN_MONTHS} 個月）`,
+      counts: {
+        depQ: validDepQ.length,
+        capexQ: validCapexQ.length,
+        months: validMonths.length,
+      },
+      light: 'INSUFFICIENT',
+      lightLabel: '資料不足',
+      depGrowth4Q: null,
+      depGrowthSingleQ: null,
+      revGrowth3M: null,
+      gap: null,
+      capexDepSeries: [],
+      latestCapexDepRatio: null,
+      capexDepStatus: null,
+      capexDepLowWarn: false,
+      monthlyTimeline: [],
+      downgradeHint: false,
+      signals,
+    };
+  }
+
+  // 1. 整理季報折舊、估月值、跳升季與 CapEx/折舊比（近 12 季）
+  const qMap = {};
+  const qList = quarterlyData.map((q, idx, arr) => {
+    const dep = safeNum(q.depreciation);
+    const capex = safeNum(q.capex);
+    const prevQ = idx > 0 ? arr[idx - 1] : null;
+    const yoyQ = idx >= 4 ? arr[idx - 4] : null;
+
+    const depQoQ = prevQ ? pctChange(dep, safeNum(prevQ.depreciation)) : null;
+    const depYoY = yoyQ ? pctChange(dep, safeNum(yoyQ.depreciation)) : null;
+    const isJump =
+      (depQoQ !== null && depQoQ > P4_THRESHOLDS.DEP_JUMP_QOQ_PCT) ||
+      (depYoY !== null && depYoY > P4_THRESHOLDS.DEP_JUMP_YOY_PCT);
+
+    // 近 4 季 CapEx 合計 / 近 4 季折舊合計
+    let capexDepRatio = null;
+    if (idx >= 3) {
+      const win = arr.slice(idx - 3, idx + 1);
+      const depSum4 = win.reduce((s, x) => s + (safeNum(x.depreciation) ?? NaN), 0);
+      const capexSum4 = win.reduce((s, x) => s + (safeNum(x.capex) ?? NaN), 0);
+      if (Number.isFinite(depSum4) && Number.isFinite(capexSum4) && depSum4 > 0) {
+        capexDepRatio = Number((capexSum4 / depSum4).toFixed(2));
+      }
+    }
+
+    const row = {
+      quarter: q.quarter,
+      depreciation: dep,
+      depMonthlyEst: dep !== null ? Number((dep / 3).toFixed(2)) : null,
+      capex,
+      depQoQ,
+      depYoY,
+      isJump,
+      capexDepRatio,
+    };
+    qMap[q.quarter] = row;
+    return row;
+  });
+
+  const latestQ = qList[qList.length - 1];
+  const latestDepSingleQYoY = latestQ ? latestQ.depYoY : null;
+
+  // 近 4 季折舊合計 YoY（與前 4 季比）
+  let depGrowth4Q = null;
+  if (qList.length >= 8) {
+    const recent4Sum = qList.slice(-4).reduce((s, x) => s + (x.depreciation || 0), 0);
+    const prev4Sum = qList.slice(-8, -4).reduce((s, x) => s + (x.depreciation || 0), 0);
+    depGrowth4Q = pctChange(recent4Sum, prev4Sum);
+  }
+
+  // 營收增速：近 3 月營收 YoY 平均（沿用 P1 recent3Avg 定義）
+  const last3M = validMonths.slice(-3);
+  const revGrowth3M = Number(
+    (last3M.reduce((s, m) => s + Number(m.yoy), 0) / last3M.length).toFixed(2)
+  );
+
+  // 核心折舊增速優先用近 4 季合計 YoY，若缺則退回最新單季 YoY
+  const coreDepGrowth = depGrowth4Q !== null ? depGrowth4Q : latestDepSingleQYoY;
+  const gap =
+    coreDepGrowth !== null ? Number((revGrowth3M - coreDepGrowth).toFixed(2)) : null;
+
+  // CapEx／折舊比狀態與連 2 季下滑警示
+  const capexDepSeries = qList.slice(-12).filter((x) => x.capexDepRatio !== null);
+  const latestRatioObj = capexDepSeries[capexDepSeries.length - 1] || null;
+  const latestCapexDepRatio = latestRatioObj ? latestRatioObj.capexDepRatio : null;
+
+  let capexDepStatus = null;
+  if (latestCapexDepRatio !== null) {
+    if (latestCapexDepRatio > P4_THRESHOLDS.CAPEX_DEP_HIGH) {
+      capexDepStatus = '擴產中，折舊壓力在後';
+    } else if (latestCapexDepRatio >= P4_THRESHOLDS.CAPEX_DEP_LOW) {
+      capexDepStatus = '維持';
+    } else {
+      capexDepStatus = 'CapEx 低於折舊，產能老化或循環尾聲';
+    }
+  }
+
+  const ratioDeclining2Q =
+    capexDepSeries.length >= 3 &&
+    capexDepSeries[capexDepSeries.length - 1].capexDepRatio <
+      capexDepSeries[capexDepSeries.length - 2].capexDepRatio &&
+    capexDepSeries[capexDepSeries.length - 2].capexDepRatio <
+      capexDepSeries[capexDepSeries.length - 3].capexDepRatio;
+
+  const capexDepLowWarn =
+    ratioDeclining2Q &&
+    latestCapexDepRatio !== null &&
+    latestCapexDepRatio < P4_THRESHOLDS.CAPEX_DEP_LOW;
+
+  if (capexDepLowWarn) {
+    signals.push({
+      type: 'CAPEX_DEP_RATIO_LOW',
+      label: 'CapEx 低於折舊且連 2 季下滑',
+      month: validMonths[validMonths.length - 1]?.ym || null,
+      quarter: latestRatioObj?.quarter || null,
+      value: latestCapexDepRatio,
+      source: 'P4_RULE_ENGINE',
+    });
+  }
+
+  // 2. 近 12 個月月標記時間軸
+  const recent12M = validMonths.slice(-12);
+  const monthlyTimeline = recent12M.map((m) => {
+    const qKey = monthToQuarter(m.ym);
+    // 若該月所屬季報尚未公布，則以最新已公布季別作為估算參考並標示
+    const qInfo = qMap[qKey] || latestQ;
+    const isEstFromLatest = !qMap[qKey];
+    const mDepGrowth = qInfo?.depYoY !== null ? qInfo.depYoY : coreDepGrowth;
+    const mGap =
+      mDepGrowth !== null ? Number((Number(m.yoy) - mDepGrowth).toFixed(2)) : null;
+
+    let mLight = 'WATCH';
+    if (mGap !== null && mGap >= 0 && (latestCapexDepRatio ?? 1) >= P4_THRESHOLDS.CAPEX_DEP_LOW) {
+      mLight = 'SAFE';
+    } else if (
+      (mGap !== null && mGap < P4_THRESHOLDS.WATCH_GAP_FLOOR) ||
+      (qInfo?.isJump && Number(m.yoy) < 0)
+    ) {
+      mLight = 'DANGER';
+    }
+
+    return {
+      ym: m.ym,
+      revYoY: Number(m.yoy),
+      quarter: qKey,
+      depQuarterUsed: qInfo?.quarter || null,
+      isEstFromLatest,
+      depMonthlyEst: qInfo?.depMonthlyEst ?? null,
+      isJump: Boolean(qInfo?.isJump),
+      gap: mGap,
+      light: mLight,
+    };
+  });
+
+  // 3. 總體壓力燈號判斷
+  const lastTwoM = monthlyTimeline.slice(-2);
+  const dangerGap2M =
+    lastTwoM.length === 2 &&
+    lastTwoM.every((m) => m.gap !== null && m.gap < P4_THRESHOLDS.WATCH_GAP_FLOOR);
+  const latestM = monthlyTimeline[monthlyTimeline.length - 1];
+  const jumpAndNegRev = Boolean(latestM?.isJump && latestM.revYoY < 0);
+
+  let light = 'WATCH';
+  let lightLabel = '折舊增速超前，觀察毛利率';
+  let downgradeHint = false;
+
+  if (dangerGap2M || jumpAndNegRev) {
+    light = 'DANGER';
+    lightLabel = '折舊壓力季，退場雷達';
+    downgradeHint = true;
+    signals.push({
+      type: 'DEP_PRESSURE',
+      label: lightLabel,
+      month: latestM?.ym || null,
+      quarter: latestQ?.quarter || null,
+      value: { gap, revGrowth3M, depGrowth4Q, latestCapexDepRatio },
+      source: 'P4_RULE_ENGINE',
+    });
+  } else if (
+    gap !== null &&
+    gap >= 0 &&
+    latestCapexDepRatio !== null &&
+    latestCapexDepRatio >= P4_THRESHOLDS.CAPEX_DEP_LOW
+  ) {
+    light = 'SAFE';
+    lightLabel = '折舊被營收吸收';
+    signals.push({
+      type: 'DEP_SAFE',
+      label: lightLabel,
+      month: latestM?.ym || null,
+      quarter: latestQ?.quarter || null,
+      value: { gap, revGrowth3M, depGrowth4Q, latestCapexDepRatio },
+      source: 'P4_RULE_ENGINE',
+    });
+  } else {
+    signals.push({
+      type: 'DEP_WATCH',
+      label: lightLabel,
+      month: latestM?.ym || null,
+      quarter: latestQ?.quarter || null,
+      value: { gap, revGrowth3M, depGrowth4Q, latestCapexDepRatio },
+      source: 'P4_RULE_ENGINE',
+    });
+  }
+
+  return {
+    status: 'ok',
+    message: null,
+    light,
+    lightLabel,
+    downgradeHint,
+    depGrowth4Q,
+    depGrowthSingleQ: latestDepSingleQYoY,
+    revGrowth3M,
+    gap,
+    latestQuarter: latestQ?.quarter || null,
+    latestMonth: latestM?.ym || null,
+    latestDepMonthlyEst: latestQ?.depMonthlyEst ?? null,
+    capexDepSeries,
+    latestCapexDepRatio,
+    capexDepStatus,
+    capexDepLowWarn,
+    ratioDeclining2Q,
+    monthlyTimeline,
+    signals,
+  };
+}
