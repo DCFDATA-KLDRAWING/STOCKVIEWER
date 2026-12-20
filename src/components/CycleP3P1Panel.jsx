@@ -51,7 +51,7 @@ const BarSeriesChart = ({ title, subtitle, data = [], valueKey, unit = '', color
 };
 
 export default function CycleP3P1Panel({
-  quarterlyData = [], // 至少 12 季：合約負債、原料/在製/製成品、單季營收
+  quarterlyData = [], // 至少 12 季：合約負債、單季營收、存貨總額
   monthlyRev = [],    // 至少 6 月：[{ ym, yoy }]
   quarterlyGM = [],   // 至少 8 季：[{ quarter, grossMargin, highEndShare? }]
   onSignalsComputed,  // 可選 callback：回傳整合後的 signals[] 給供需派標籤／維度 B 使用
