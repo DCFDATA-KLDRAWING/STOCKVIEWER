@@ -140,7 +140,7 @@ export function computeP3Signals(quarterlyData = []) {
     });
   }
 
-  // 2. 原料季增且製成品季減（左半邊早期訊號）
+  // 2. 原料季增且製成品季減（FinMind 資產負債表無細項，僅在未來有資料時才觸發，避免假訊號）
   const rawUpFinishedDown =
     latest.rawQoQ !== null && latest.finishedQoQ !== null && latest.rawQoQ > 0 && latest.finishedQoQ < 0;
 

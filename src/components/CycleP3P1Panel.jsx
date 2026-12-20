@@ -27,17 +27,18 @@ const BarSeriesChart = ({ title, subtitle, data = [], valueKey, unit = '', color
                 <span className="text-[9px] text-slate-400 font-mono truncate max-w-full">
                   {v === null ? '-' : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v}
                   {v !== null && unit}
+            {/* 2. 存貨結構：FinMind 無細項，誠實標示不顯示假 0 */}
+            <div className="bg-slate-900/80 border border-slate-700/70 rounded-xl p-3 flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="text-xs font-bold text-slate-200">2. 存貨結構（原料／在製／製成品）</span>
+                <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-400">
+                  FinMind 無此細項
                 </span>
-                <div className="w-full h-16 flex items-end justify-center">
-                  <div
-                    className="w-full rounded-t transition-all"
-                    style={{
-                      height: `${hPct}%`,
-                      backgroundColor: v === null ? '#334155' : highlightLast && isLast ? '#f59e0b' : color,
-                      opacity: isLast ? 1 : 0.78,
-                    }}
-                  />
-                </div>
+              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                FinMind 資產負債表僅提供「存貨總額（Inventories）」，不含原料／在製品／製成品細項（位於財報附註），故本版不顯示該訊號與假 0。
+              </p>
+            </div>
                 <span className={`text-[9px] font-mono ${isLast ? 'text-amber-300 font-bold' : 'text-slate-500'}`}>
                   {String(d.quarter).replace(/^20/, '')}
                 </span>

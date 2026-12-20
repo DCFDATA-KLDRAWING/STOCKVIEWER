@@ -323,13 +323,13 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     const keywords = ['存貨', '原料', '物料', '在製', '製成', '成品', '商品', '折舊', '攤銷', '合約負債', 'inventor', 'depreciat', 'amortiz', 'contract'];
     const hits = list.filter(item => {
       const s = `${item.type} ${item.origin_name}`.toLowerCase();
-      return keywords.some(k => s.includes(k));
-    });
-    console.log('🎯 關鍵字命中項目:', hits);
-    console.groupEnd();
-  };
-  logFinMindTypes('資產負債表 (bsRes)', bsRes.data);
-  logFinMindTypes('損益表 (isRes)', isRes.data);
+  // 同步抓取：月營收、資產負債表、損益表、現金流量表（折舊與未來 P4 CapEx）
+  const [revRes, bsRes, isRes, cfRes] = await Promise.all([
+    fetch(buildUrl('TaiwanStockMonthRevenue')).then(r => r.json()),
+    fetch(buildUrl('TaiwanStockBalanceSheet')).then(r => r.json()),
+    fetch(buildUrl('TaiwanStockFinancialStatements')).then(r => r.json()),
+    fetch(buildUrl('TaiwanStockCashFlowsStatement')).then(r => r.json())
+  ]);
 
   if (!revRes.data || revRes.data.length === 0) {
     throw new Error(`找不到股票代號 ${stockCode} 的月營收資料`);
@@ -392,21 +392,21 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
 
     const rawVal = Number(row.value);
     if (isNaN(rawVal)) return;
-    const val = rawVal / 1000000; // 統一換算成「百萬元」
+    const typeStr = String(row.type || '');
+    const typeLower = typeStr.toLowerCase();
+    // 🛡️ 所有 *_per 百分比列一律在歸戶前排除，避免混進金額
+    if (typeLower.endsWith('_per')) return;
 
-    const typeLower = String(row.type || '').toLowerCase();
+    const val = rawVal / 1000000; // 統一換算成「百萬元」
     const originName = String(row.origin_name || '');
 
-    if (typeLower.includes('contractliabilit') || originName.includes('合約負債')) {
+    if (
+      typeStr === 'CurrentContractLiabilities' ||
+      typeStr === 'NoncurrentContractLiabilities'
+    ) {
       bsMap[qKey].contractLiab = (bsMap[qKey].contractLiab || 0) + val;
-    } else if (originName.includes('原料') || typeLower.includes('rawmaterial')) {
-      bsMap[qKey].rawMaterial = (bsMap[qKey].rawMaterial || 0) + val;
-    } else if (originName.includes('在製品') || typeLower.includes('workinprocess') || typeLower.includes('workinprogress')) {
-      bsMap[qKey].wip = (bsMap[qKey].wip || 0) + val;
-    } else if (originName.includes('製成品') || originName.includes('商品存貨') || typeLower.includes('finishedgoods')) {
-      bsMap[qKey].finishedGoods = (bsMap[qKey].finishedGoods || 0) + val;
-    } else if (typeLower.includes('inventor') || originName.includes('存貨')) {
-      if (val > 0) bsMap[qKey].inventory = Math.max(bsMap[qKey].inventory, val);
+    } else if (typeStr === 'Inventories') {
+      bsMap[qKey].inventory = val;
     } else if (
       typeLower === 'totalassets' ||
       originName.includes('資產總額') ||
@@ -427,7 +427,7 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     }
   });
 
-  // 3. 整理損益表 (計算營業利益與折舊 + 單季營收與毛利率供 P3 / P1 使用)
+  // 3. 整理損益表 (單季值：營業利益、營收、毛利、毛利率)
   const isMap = {};
   (isRes.data || []).forEach(row => {
     const d = row.date;
@@ -438,25 +438,80 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     const qKey = `${year}Q${q}`;
 
     if (!isMap[qKey]) {
-      isMap[qKey] = { operatingIncome: 0, depreciation: 0, revenue: null, grossProfit: null, grossMargin: null };
+      isMap[qKey] = { operatingIncome: 0, revenue: null, grossProfit: null, grossMargin: null };
     }
+
+    const typeStr = String(row.type || '');
+    const typeLower = typeStr.toLowerCase();
+    // 🛡️ 排除 *_per 百分比列
+    if (typeLower.endsWith('_per')) return;
 
     const rawVal = Number(row.value) || 0;
     const val = rawVal / 1000000;
-    const typeLower = String(row.type || '').toLowerCase();
     const originName = String(row.origin_name || '');
 
-    if (typeLower.includes('operatingincome') || originName.includes('營業利益') || originName.includes('營業淨利')) {
+    if (typeStr === 'OperatingIncome' || typeLower.includes('operatingincome') || originName.includes('營業利益')) {
       isMap[qKey].operatingIncome = val;
-    } else if (typeLower.includes('depreciation') || originName.includes('折舊')) {
-      isMap[qKey].depreciation = val;
-    } else if (typeLower === 'revenue' || originName === '營業收入合計' || originName === '營業收入') {
+    } else if (typeStr === 'Revenue' || originName === '營業收入合計' || originName === '營業收入') {
       isMap[qKey].revenue = val;
-    } else if (typeLower.includes('grossprofit') || originName.includes('營業毛利')) {
+    } else if (typeStr === 'GrossProfit' || originName.includes('營業毛利')) {
       isMap[qKey].grossProfit = val;
     } else if (typeLower === 'grossprofitmargin' || originName.includes('毛利率')) {
       isMap[qKey].grossMargin = rawVal; // 百分比不除以 100 萬
     }
+  });
+
+  // 3.5 整理現金流量表 (折舊 Depreciation 與 CapEx PropertyAndPlantAndEquipment，年初至今累計 → 同年度去累計)
+  const cfYtdMap = {};
+  (cfRes.data || []).forEach(row => {
+    const d = row.date;
+    if (!d) return;
+    const year = d.substring(0, 4);
+    const m = parseInt(d.substring(5, 7), 10);
+    const q = Math.ceil(m / 3);
+    const qKey = `${year}Q${q}`;
+    const typeStr = String(row.type || '');
+    if (typeStr.toLowerCase().endsWith('_per')) return;
+
+    if (!cfYtdMap[qKey]) {
+      cfYtdMap[qKey] = { year, q, depYtd: null, capexYtd: null };
+    }
+    const rawVal = Number(row.value);
+    if (isNaN(rawVal)) return;
+    const val = rawVal / 1000000; // 百萬元
+
+    if (typeStr === 'Depreciation') {
+      cfYtdMap[qKey].depYtd = val;
+    } else if (typeStr === 'PropertyAndPlantAndEquipment') {
+      // 現金流出為負，取絕對值
+      cfYtdMap[qKey].capexYtd = Math.abs(val);
+    }
+  });
+
+  const cfQuarterlyMap = {};
+  Object.keys(cfYtdMap).sort().forEach(qKey => {
+    const cur = cfYtdMap[qKey];
+    let depQ = 0;
+    let capexQ = null;
+    if (cur.q === 1) {
+      // Q1 直接取累計值
+      depQ = cur.depYtd !== null ? cur.depYtd : 0;
+      capexQ = cur.capexYtd !== null ? cur.capexYtd : null;
+    } else {
+      const prevKey = `${cur.year}Q${cur.q - 1}`;
+      const prev = cfYtdMap[prevKey];
+      if (cur.depYtd !== null && prev && prev.depYtd !== null) {
+        depQ = cur.depYtd - prev.depYtd;
+      } else if (cur.depYtd !== null) {
+        depQ = cur.depYtd;
+      }
+      if (cur.capexYtd !== null && prev && prev.capexYtd !== null) {
+        capexQ = cur.capexYtd - prev.capexYtd;
+      } else if (cur.capexYtd !== null) {
+        capexQ = cur.capexYtd;
+      }
+    }
+    cfQuarterlyMap[qKey] = { depreciation: depQ, capex: capexQ };
   });
 
   // 4. 計算每季的改良版 ROIC（保留近 8 季給既有圖表）+ P3 12 季資料 + P1 8 季毛利率
@@ -465,14 +520,17 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
   const p3QuarterlyData = allSortedQuarters.slice(-12).map(qKey => {
     const bs = bsMap[qKey];
     const is = isMap[qKey] || {};
+    const cf = cfQuarterlyMap[qKey] || {};
     return {
       quarter: qKey,
       contractLiab: bs.contractLiab !== null ? Math.round(bs.contractLiab * 10) / 10 : null,
-      rawMaterial: bs.rawMaterial !== null ? Math.round(bs.rawMaterial * 10) / 10 : null,
-      wip: bs.wip !== null ? Math.round(bs.wip * 10) / 10 : null,
-      finishedGoods: bs.finishedGoods !== null ? Math.round(bs.finishedGoods * 10) / 10 : null,
+      rawMaterial: null,   // FinMind TaiwanStockBalanceSheet 無細項
+      wip: null,           // FinMind TaiwanStockBalanceSheet 無細項
+      finishedGoods: null, // FinMind TaiwanStockBalanceSheet 無細項
       inventoryTotal: bs.inventory > 0 ? Math.round(bs.inventory * 10) / 10 : null,
       revenue: is.revenue !== null && is.revenue > 0 ? Math.round(is.revenue * 10) / 10 : null,
+      depreciation: cf.depreciation != null ? Math.round(cf.depreciation * 10) / 10 : null,
+      capex: cf.capex != null ? Math.round(cf.capex * 10) / 10 : null,
     };
   });
 
@@ -492,9 +550,10 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     .slice(-8) // 取最近 8 季
     .map(qKey => {
       const bs = bsMap[qKey];
-      const is = isMap[qKey] || { operatingIncome: 0, depreciation: 0 };
+      const is = isMap[qKey] || { operatingIncome: 0 };
+      const cf = cfQuarterlyMap[qKey] || { depreciation: 0 };
       
-      const ebitda = (is.operatingIncome || 0) + (is.depreciation || 0);
+      const ebitda = (is.operatingIncome || 0) + (cf.depreciation || 0);
       const nonInterestLiab = Math.max(0, (bs.currentLiab || 0) - (bs.shortDebt || 0));
       const investedCapital = Math.max(1, (bs.totalAssets || 0) - nonInterestLiab);
 
