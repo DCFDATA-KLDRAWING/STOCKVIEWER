@@ -3,13 +3,6 @@ import { computeP3Signals, computeP1Momentum } from '../utils/cycleSignals';
 
 /**
  * 策略股寶寶：循環課整合第一批（P3 合約負債與存貨結構 ＋ P1 動能拆解標籤）
- * 修正版（2026-12-20）：
- * 1. BarSeriesChart 中間混入的「存貨結構」區塊已移出，JSX 結構恢復完整
- *    （原本 value <span> 未關閉就插入整段 div，貼上必壞）。
- * 2. 補回遺失的柱體 <div>（原本只有數值與季別標籤，沒有柱子）。
- * 3. 存貨結構改誠實標示「FinMind 無此細項」，移除原料/在製/製成品
- *    假 0% 堆疊圖（rawShare 等恆為 null，圖只會顯示一排 0% 空柱）。
- * 4. 其餘 P1 四象限、合約負債、存銷比邏輯與原版相同，未更動。
  * - 手機版支援橫向捲動，標籤不溢出
  * - 無新增 AI 呼叫，所有燈號與標籤皆附觸發數值與季別供核對
  */
@@ -35,15 +28,16 @@ const BarSeriesChart = ({ title, subtitle, data = [], valueKey, unit = '', color
                   {v === null ? '-' : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v}
                   {v !== null && unit}
                 </span>
-                <div
-                  className="w-full rounded-t"
-                  style={{
-                    height: `${hPct}%`,
-                    minHeight: v !== null ? '4px' : '0px',
-                    backgroundColor: isLast && highlightLast ? '#fbbf24' : color,
-                    opacity: isLast ? 1 : 0.75,
-                  }}
-                />
+                <div className="w-full h-16 flex items-end justify-center">
+                  <div
+                    className="w-full rounded-t transition-all"
+                    style={{
+                      height: `${hPct}%`,
+                      backgroundColor: v === null ? '#334155' : highlightLast && isLast ? '#f59e0b' : color,
+                      opacity: isLast ? 1 : 0.78,
+                    }}
+                  />
+                </div>
                 <span className={`text-[9px] font-mono ${isLast ? 'text-amber-300 font-bold' : 'text-slate-500'}`}>
                   {String(d.quarter).replace(/^20/, '')}
                 </span>
@@ -195,7 +189,7 @@ export default function CycleP3P1Panel({
               highlightLast={p3.flags.contractLiabNewHigh}
             />
 
-            {/* 2. 存貨結構：FinMind 無細項，誠實標示不顯示假 0 */}
+            {/* 2. 存貨結構：FinMind 無細項，誠實標示不顯示假 0% 圖 */}
             <div className="bg-slate-900/80 border border-slate-700/70 rounded-xl p-3 flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <span className="text-xs font-bold text-slate-200">2. 存貨結構（原料／在製／製成品）</span>
@@ -204,7 +198,7 @@ export default function CycleP3P1Panel({
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                FinMind 資產負債表僅提供「存貨總額（Inventories）」，不含原料／在製品／製成品細項（位於財報附註），故本版不顯示該訊號與假 0。
+                FinMind 資產負債表僅提供「存貨總額（Inventories）」，不含原料／在製品／製成品細項（位於財報附註），故本版不顯示該訊號與假 0%。
               </p>
             </div>
 
