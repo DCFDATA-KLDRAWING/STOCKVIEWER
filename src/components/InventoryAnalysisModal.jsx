@@ -470,24 +470,20 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
   const cfQuarterlyMap = {};
   Object.keys(cfYtdMap).sort().forEach(qKey => {
     const cur = cfYtdMap[qKey];
-    let depQ = 0;
+    let depQ = null;
     let capexQ = null;
     if (cur.q === 1) {
       // Q1 直接取累計值
-      depQ = cur.depYtd !== null ? cur.depYtd : 0;
+      depQ = cur.depYtd !== null ? cur.depYtd : null;
       capexQ = cur.capexYtd !== null ? cur.capexYtd : null;
     } else {
       const prevKey = `${cur.year}Q${cur.q - 1}`;
       const prev = cfYtdMap[prevKey];
       if (cur.depYtd !== null && prev && prev.depYtd !== null) {
         depQ = cur.depYtd - prev.depYtd;
-      } else if (cur.depYtd !== null) {
-        depQ = cur.depYtd;
       }
       if (cur.capexYtd !== null && prev && prev.capexYtd !== null) {
         capexQ = cur.capexYtd - prev.capexYtd;
-      } else if (cur.capexYtd !== null) {
-        capexQ = cur.capexYtd;
       }
     }
     cfQuarterlyMap[qKey] = { depreciation: depQ, capex: capexQ };

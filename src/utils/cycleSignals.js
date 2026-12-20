@@ -352,7 +352,10 @@ const monthToQuarter = (ym) => {
 export function computeP4DepCalendar({ quarterlyData = [], monthlyRev = [] }) {
   const signals = [];
 
-  const validDepQ = quarterlyData.filter((q) => safeNum(q.depreciation) !== null);
+  const validDepQ = quarterlyData.filter((q) => {
+    const v = safeNum(q.depreciation);
+    return v !== null && v > 0;
+  });
   const validCapexQ = quarterlyData.filter((q) => safeNum(q.capex) !== null);
   const validMonths = monthlyRev.filter((m) => safeNum(m.yoy) !== null);
 
