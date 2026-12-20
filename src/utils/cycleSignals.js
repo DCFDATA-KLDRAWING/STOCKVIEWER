@@ -123,11 +123,16 @@ export function computeP3Signals(quarterlyData = []) {
   const latest = recent12[recent12.length - 1];
   const prev = recent12[recent12.length - 2];
 
-  // 1. 合約負債是否創近 12 季新高
+  // 1. 合約負債是否創近 12 季新高（必須 > 0，避免全為 0 時誤觸發 0 >= 0）
   const clValues = recent12.map((d) => d.contractLiab).filter((v) => v !== null);
   const clMax = clValues.length > 0 ? Math.max(...clValues) : null;
   const contractLiabNewHigh =
-    latest.contractLiab !== null && clMax !== null && latest.contractLiab >= clMax && clValues.length >= 12;
+    latest.contractLiab !== null &&
+    latest.contractLiab > 0 &&
+    clMax !== null &&
+    clMax > 0 &&
+    latest.contractLiab >= clMax &&
+    clValues.length >= 12;
 
   if (contractLiabNewHigh) {
     signals.push({
