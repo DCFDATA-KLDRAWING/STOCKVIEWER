@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import CycleP3P1Panel from './CycleP3P1Panel';
 
 // --- 高階 SVG 雙軸圖表元件 (存銷比與營收) ---
 const AdvancedInventoryRatioChart = ({ monthlyData, quarterlyData, currencyUnit }) => {
@@ -292,11 +293,11 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
   const token = String(rawToken).trim().replace(/[^\x20-\x7E]/g, '');
   const now = new Date();
   
-  // 抓取近 3 年資料以涵蓋 24 個月營收與 8 季財報
-  const startDate = new Date(now.getFullYear() - 3, 0, 1).toISOString().split('T')[0];
+  // 🌟 抓取近 4 年資料，確保 P3 能取得至少近 12 季、P1 能取得近 8 季毛利率與近 6 個月營收 YoY
+  const startDate = new Date(now.getFullYear() - 4, 0, 1).toISOString().split('T')[0];
 
   const buildUrl = (dataset) => {
-    let u = `https://api.finmindtrade.com/api/v4/data?dataset=${dataset}&data_id=${stockCode}&start_date=${startDate}`;
+    let u = `https://api.finmindtrade.com/api/v4/data?dataset=${dataset}&data_id=${cleanStockCode}&start_date=${startDate}`;
     if (token) u += `&token=${token}`;
     return u;
   };
@@ -312,8 +313,8 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     throw new Error(`找不到股票代號 ${stockCode} 的月營收資料`);
   }
 
-  // 1. 整理單月營收 (單位換算成「百萬元」)
-  const monthlyData = revRes.data
+  // 1. 整理單月營收 (單位換算成「百萬元」) + 同步計算月營收 YoY 供 P1 使用
+  const allMonthlyData = revRes.data
     .map(item => {
       const d = item.date || '';
       const monthStr = d.substring(0, 7); // YYYY-MM
@@ -324,11 +325,25 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
       };
     })
     .filter((v, i, a) => a.findIndex(t => t.month === v.month) === i)
-    .sort((a, b) => b.month.localeCompare(a.month))
-    .slice(0, 24)
-    .reverse();
+    .sort((a, b) => a.month.localeCompare(b.month));
 
-  // 2. 整理資產負債表 (依季度歸戶：存貨、總資產、流動負債、短期借款)
+  const monthlyData = allMonthlyData.slice(-24);
+
+  // 🌟 P1：計算近月營收 YoY（與去年同月比對）
+  const monthlyRevYoY = [];
+  allMonthlyData.forEach((cur) => {
+    const [y, m] = cur.month.split('-').map(Number);
+    const prevYearStr = `${y - 1}-${String(m).padStart(2, '0')}`;
+    const prev = allMonthlyData.find(x => x.month === prevYearStr);
+    if (prev && prev.revenue > 0) {
+      monthlyRevYoY.push({
+        ym: cur.month,
+        yoy: Number((((cur.revenue - prev.revenue) / prev.revenue) * 100).toFixed(2))
+      });
+    }
+  });
+
+  // 2. 整理資產負債表 (依季度歸戶：存貨、總資產、流動負債、短期借款 + P3 合約負債與存貨細項)
   const bsMap = {};
   (bsRes.data || []).forEach(row => {
     const d = row.date;
@@ -339,7 +354,18 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     const qKey = `${year}Q${q}`;
 
     if (!bsMap[qKey]) {
-      bsMap[qKey] = { quarter: qKey, inventory: 0, totalAssets: 0, currentLiab: 0, shortDebt: 0 };
+      bsMap[qKey] = {
+        quarter: qKey,
+        inventory: 0,
+        totalAssets: 0,
+        currentLiab: 0,
+        shortDebt: 0,
+        // 🌟 P3 新增欄位（無資料時保持 null，不補 0）
+        contractLiab: null,
+        rawMaterial: null,
+        wip: null,
+        finishedGoods: null,
+      };
     }
 
     const rawVal = Number(row.value);
@@ -349,11 +375,15 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     const typeLower = String(row.type || '').toLowerCase();
     const originName = String(row.origin_name || '');
 
-    if (
-      typeLower.includes('inventor') ||
-      originName.includes('存貨')
-    ) {
-      // 若同一季有多筆存貨相關科目，取較大值或累加（視財報結構而定，一般「存貨」為單一主科目）
+    if (typeLower.includes('contractliabilit') || originName.includes('合約負債')) {
+      bsMap[qKey].contractLiab = (bsMap[qKey].contractLiab || 0) + val;
+    } else if (originName.includes('原料') || typeLower.includes('rawmaterial')) {
+      bsMap[qKey].rawMaterial = (bsMap[qKey].rawMaterial || 0) + val;
+    } else if (originName.includes('在製品') || typeLower.includes('workinprocess') || typeLower.includes('workinprogress')) {
+      bsMap[qKey].wip = (bsMap[qKey].wip || 0) + val;
+    } else if (originName.includes('製成品') || originName.includes('商品存貨') || typeLower.includes('finishedgoods')) {
+      bsMap[qKey].finishedGoods = (bsMap[qKey].finishedGoods || 0) + val;
+    } else if (typeLower.includes('inventor') || originName.includes('存貨')) {
       if (val > 0) bsMap[qKey].inventory = Math.max(bsMap[qKey].inventory, val);
     } else if (
       typeLower === 'totalassets' ||
@@ -375,7 +405,7 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     }
   });
 
-  // 3. 整理損益表 (計算營業利益與折舊，取得 EBITDA)
+  // 3. 整理損益表 (計算營業利益與折舊 + 單季營收與毛利率供 P3 / P1 使用)
   const isMap = {};
   (isRes.data || []).forEach(row => {
     const d = row.date;
@@ -386,22 +416,57 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     const qKey = `${year}Q${q}`;
 
     if (!isMap[qKey]) {
-      isMap[qKey] = { operatingIncome: 0, depreciation: 0 };
+      isMap[qKey] = { operatingIncome: 0, depreciation: 0, revenue: null, grossProfit: null, grossMargin: null };
     }
 
-    const val = (Number(row.value) || 0) / 1000000;
-    const typeStr = (row.type || row.origin_name || '').toLowerCase();
+    const rawVal = Number(row.value) || 0;
+    const val = rawVal / 1000000;
+    const typeLower = String(row.type || '').toLowerCase();
+    const originName = String(row.origin_name || '');
 
-    if (typeStr.includes('operatingincome') || typeStr.includes('營業利益') || typeStr.includes('營業淨利')) {
+    if (typeLower.includes('operatingincome') || originName.includes('營業利益') || originName.includes('營業淨利')) {
       isMap[qKey].operatingIncome = val;
-    } else if (typeStr.includes('depreciation') || typeStr.includes('折舊')) {
+    } else if (typeLower.includes('depreciation') || originName.includes('折舊')) {
       isMap[qKey].depreciation = val;
+    } else if (typeLower === 'revenue' || originName === '營業收入合計' || originName === '營業收入') {
+      isMap[qKey].revenue = val;
+    } else if (typeLower.includes('grossprofit') || originName.includes('營業毛利')) {
+      isMap[qKey].grossProfit = val;
+    } else if (typeLower === 'grossprofitmargin' || originName.includes('毛利率')) {
+      isMap[qKey].grossMargin = rawVal; // 百分比不除以 100 萬
     }
   });
 
-  // 4. 計算每季的改良版 ROIC
-  const quarterlyData = Object.keys(bsMap)
-    .sort()
+  // 4. 計算每季的改良版 ROIC（保留近 8 季給既有圖表）+ P3 12 季資料 + P1 8 季毛利率
+  const allSortedQuarters = Object.keys(bsMap).sort();
+
+  const p3QuarterlyData = allSortedQuarters.slice(-12).map(qKey => {
+    const bs = bsMap[qKey];
+    const is = isMap[qKey] || {};
+    return {
+      quarter: qKey,
+      contractLiab: bs.contractLiab !== null ? Math.round(bs.contractLiab * 10) / 10 : null,
+      rawMaterial: bs.rawMaterial !== null ? Math.round(bs.rawMaterial * 10) / 10 : null,
+      wip: bs.wip !== null ? Math.round(bs.wip * 10) / 10 : null,
+      finishedGoods: bs.finishedGoods !== null ? Math.round(bs.finishedGoods * 10) / 10 : null,
+      inventoryTotal: bs.inventory > 0 ? Math.round(bs.inventory * 10) / 10 : null,
+      revenue: is.revenue !== null && is.revenue > 0 ? Math.round(is.revenue * 10) / 10 : null,
+    };
+  });
+
+  const p1QuarterlyGM = allSortedQuarters.slice(-8).map(qKey => {
+    const is = isMap[qKey] || {};
+    let gm = is.grossMargin;
+    if (gm === null && is.grossProfit !== null && is.revenue > 0) {
+      gm = Number(((is.grossProfit / is.revenue) * 100).toFixed(2));
+    }
+    return {
+      quarter: qKey,
+      grossMargin: gm,
+    };
+  });
+
+  const quarterlyData = allSortedQuarters
     .slice(-8) // 取最近 8 季
     .map(qKey => {
       const bs = bsMap[qKey];
@@ -468,6 +533,9 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     currencyUnit: '百萬元',
     monthlyData,
     quarterlyData,
+    p3QuarterlyData, // 🌟 給 P3
+    monthlyRevYoY,   // 🌟 給 P1
+    p1QuarterlyGM,   // 🌟 給 P1
     cycleStage,
     cycleAnalysis,
     dcfAdvice
@@ -619,6 +687,13 @@ export default function InventoryAnalysisModal({ isOpen, onClose, initialSymbol 
                   </div>
                 </div>
               </div>
+
+              {/* 🌟 循環課整合第一批：P3 合約負債與存貨結構 ＋ P1 動能拆解標籤 */}
+              <CycleP3P1Panel
+                quarterlyData={result.p3QuarterlyData || []}
+                monthlyRev={result.monthlyRevYoY || []}
+                quarterlyGM={result.p1QuarterlyGM || []}
+              />
             </div>
           )}
         </div>
