@@ -3,6 +3,13 @@ import { computeP3Signals, computeP1Momentum } from '../utils/cycleSignals';
 
 /**
  * 策略股寶寶：循環課整合第一批（P3 合約負債與存貨結構 ＋ P1 動能拆解標籤）
+ * 修正版（2026-12-20）：
+ * 1. BarSeriesChart 中間混入的「存貨結構」區塊已移出，JSX 結構恢復完整
+ *    （原本 value <span> 未關閉就插入整段 div，貼上必壞）。
+ * 2. 補回遺失的柱體 <div>（原本只有數值與季別標籤，沒有柱子）。
+ * 3. 存貨結構改誠實標示「FinMind 無此細項」，移除原料/在製/製成品
+ *    假 0% 堆疊圖（rawShare 等恆為 null，圖只會顯示一排 0% 空柱）。
+ * 4. 其餘 P1 四象限、合約負債、存銷比邏輯與原版相同，未更動。
  * - 手機版支援橫向捲動，標籤不溢出
  * - 無新增 AI 呼叫，所有燈號與標籤皆附觸發數值與季別供核對
  */
@@ -27,18 +34,16 @@ const BarSeriesChart = ({ title, subtitle, data = [], valueKey, unit = '', color
                 <span className="text-[9px] text-slate-400 font-mono truncate max-w-full">
                   {v === null ? '-' : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v}
                   {v !== null && unit}
-            {/* 2. 存貨結構：FinMind 無細項，誠實標示不顯示假 0 */}
-            <div className="bg-slate-900/80 border border-slate-700/70 rounded-xl p-3 flex flex-col gap-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-1">
-                <span className="text-xs font-bold text-slate-200">2. 存貨結構（原料／在製／製成品）</span>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-400">
-                  FinMind 無此細項
                 </span>
-              </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                FinMind 資產負債表僅提供「存貨總額（Inventories）」，不含原料／在製品／製成品細項（位於財報附註），故本版不顯示該訊號與假 0。
-              </p>
-            </div>
+                <div
+                  className="w-full rounded-t"
+                  style={{
+                    height: `${hPct}%`,
+                    minHeight: v !== null ? '4px' : '0px',
+                    backgroundColor: isLast && highlightLast ? '#fbbf24' : color,
+                    opacity: isLast ? 1 : 0.75,
+                  }}
+                />
                 <span className={`text-[9px] font-mono ${isLast ? 'text-amber-300 font-bold' : 'text-slate-500'}`}>
                   {String(d.quarter).replace(/^20/, '')}
                 </span>
@@ -190,40 +195,17 @@ export default function CycleP3P1Panel({
               highlightLast={p3.flags.contractLiabNewHigh}
             />
 
-            {/* 2. 存貨結構：原料 / 在製品 / 製成品占比 */}
-            <div className="bg-slate-900/80 border border-slate-700/70 rounded-xl p-3 flex flex-col gap-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-1">
+            {/* 2. 存貨結構：FinMind 無細項，誠實標示不顯示假 0 */}
+            <div className="bg-slate-900/80 border border-slate-700/70 rounded-xl p-3 flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1">
                 <span className="text-xs font-bold text-slate-200">2. 存貨結構（原料／在製／製成品）</span>
-                <span className="text-[10px] text-slate-400 font-mono">
-                  {p3.latest?.quarter} 原料 {p3.latest?.rawShare ?? '-'}% / 在製 {p3.latest?.wipShare ?? '-'}% / 製成品 {p3.latest?.finShare ?? '-'}%
+                <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-400">
+                  FinMind 無此細項
                 </span>
               </div>
-              <div className="overflow-x-auto pb-1">
-                <div className="flex items-end gap-1.5 min-w-[420px] h-24 pt-2 px-1">
-                  {p3.series.map((d) => {
-                    const r = d.rawShare || 0;
-                    const w = d.wipShare || 0;
-                    const f = d.finShare || 0;
-                    return (
-                      <div key={d.quarter} className="flex-1 flex flex-col items-center gap-1 min-w-[28px]">
-                        <div className="w-full h-16 flex flex-col justify-end rounded overflow-hidden bg-slate-800">
-                          <div style={{ height: `${f}%` }} className="bg-emerald-500/85" title={`製成品 ${f}%`} />
-                          <div style={{ height: `${w}%` }} className="bg-amber-400/85" title={`在製品 ${w}%`} />
-                          <div style={{ height: `${r}%` }} className="bg-sky-400/85" title={`原料 ${r}%`} />
-                        </div>
-                        <span className="text-[9px] text-slate-500 font-mono">
-                          {String(d.quarter).replace(/^20/, '')}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-              <div className="flex gap-3 text-[10px] text-slate-400">
-                <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-sm bg-sky-400 inline-block" />原料</span>
-                <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-sm bg-amber-400 inline-block" />在製品</span>
-                <span className="flex items-center gap-1"><i className="w-2 h-2 rounded-sm bg-emerald-500 inline-block" />製成品</span>
-              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                FinMind 資產負債表僅提供「存貨總額（Inventories）」，不含原料／在製品／製成品細項（位於財報附註），故本版不顯示該訊號與假 0。
+              </p>
             </div>
 
             {/* 3. 存貨銷售比 + 12 季 min-max / 中位數 / 百分位 */}
