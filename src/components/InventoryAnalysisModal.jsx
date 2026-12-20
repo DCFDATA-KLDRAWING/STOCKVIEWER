@@ -309,6 +309,28 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     fetch(buildUrl('TaiwanStockFinancialStatements')).then(r => r.json())
   ]);
 
+  // 🔍 診斷用：印出 FinMind 實際回傳的所有 type 與 origin_name（對照完可註解或刪除）
+  const logFinMindTypes = (label, rows) => {
+    const map = new Map();
+    (rows || []).forEach(r => {
+      if (r && r.type && !map.has(r.type)) {
+        map.set(r.type, r.origin_name || '');
+      }
+    });
+    const list = Array.from(map.entries()).map(([type, origin_name]) => ({ type, origin_name }));
+    console.group(`📋 FinMind ${label} 欄位清單（共 ${list.length} 種）`);
+    console.table(list);
+    const keywords = ['存貨', '原料', '物料', '在製', '製成', '成品', '商品', '折舊', '攤銷', '合約負債', 'inventor', 'depreciat', 'amortiz', 'contract'];
+    const hits = list.filter(item => {
+      const s = `${item.type} ${item.origin_name}`.toLowerCase();
+      return keywords.some(k => s.includes(k));
+    });
+    console.log('🎯 關鍵字命中項目:', hits);
+    console.groupEnd();
+  };
+  logFinMindTypes('資產負債表 (bsRes)', bsRes.data);
+  logFinMindTypes('損益表 (isRes)', isRes.data);
+
   if (!revRes.data || revRes.data.length === 0) {
     throw new Error(`找不到股票代號 ${stockCode} 的月營收資料`);
   }
