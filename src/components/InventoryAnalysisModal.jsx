@@ -302,27 +302,6 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     return u;
   };
 
-  // 同步抓取：月營收、資產負債表、損益表
-  const [revRes, bsRes, isRes] = await Promise.all([
-    fetch(buildUrl('TaiwanStockMonthRevenue')).then(r => r.json()),
-    fetch(buildUrl('TaiwanStockBalanceSheet')).then(r => r.json()),
-    fetch(buildUrl('TaiwanStockFinancialStatements')).then(r => r.json())
-  ]);
-
-  // 🔍 診斷用：印出 FinMind 實際回傳的所有 type 與 origin_name（對照完可註解或刪除）
-  const logFinMindTypes = (label, rows) => {
-    const map = new Map();
-    (rows || []).forEach(r => {
-      if (r && r.type && !map.has(r.type)) {
-        map.set(r.type, r.origin_name || '');
-      }
-    });
-    const list = Array.from(map.entries()).map(([type, origin_name]) => ({ type, origin_name }));
-    console.group(`📋 FinMind ${label} 欄位清單（共 ${list.length} 種）`);
-    console.table(list);
-    const keywords = ['存貨', '原料', '物料', '在製', '製成', '成品', '商品', '折舊', '攤銷', '合約負債', 'inventor', 'depreciat', 'amortiz', 'contract'];
-    const hits = list.filter(item => {
-      const s = `${item.type} ${item.origin_name}`.toLowerCase();
   // 同步抓取：月營收、資產負債表、損益表、現金流量表（折舊與未來 P4 CapEx）
   const [revRes, bsRes, isRes, cfRes] = await Promise.all([
     fetch(buildUrl('TaiwanStockMonthRevenue')).then(r => r.json()),
