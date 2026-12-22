@@ -4494,6 +4494,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
                 type: 'Float'
             };
         }
+      }
 
     const bbPeriod = 20; const bbStdDev = 2; const bbMa = calculateSMA(closes, bbPeriod);
     const bbStd = data.map((d, i) => {
