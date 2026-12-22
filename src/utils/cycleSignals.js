@@ -229,8 +229,15 @@ export function computeP1Momentum({ monthlyRev = [], quarterlyGM = [] }) {
   let latestYM = null;
 
   if (monthlyRev.length >= 6) {
-    const valid = monthlyRev.slice(-6).map((m) => ({ ym: m.ym, yoy: safeNum(m.yoy) }));
-    if (valid.every((m) => m.yoy !== null)) {
+    const valid = monthlyRev.slice(-6).map((m) => {
+      const parts = String(m.ym || '').split(/[-/]/);
+      const sortKey = parts.length >= 2 ? Number(parts[0]) * 12 + parseInt(parts[1], 10) : null;
+      return { ym: m.ym, sortKey, yoy: safeNum(m.yoy) };
+    });
+    const isConsecutive = valid.every(
+      (m, i) => i === 0 || (m.sortKey !== null && valid[i - 1].sortKey !== null && m.sortKey - valid[i - 1].sortKey === 1)
+    );
+    if (valid.every((m) => m.yoy !== null) && isConsecutive) {
       volumeStatus = 'ok';
       latestYoY = valid[5].yoy;
       latestYM = valid[5].ym;
@@ -258,16 +265,16 @@ export function computeP1Momentum({ monthlyRev = [], quarterlyGM = [] }) {
     if (valid.every((q) => q.gm !== null)) {
       upgradeStatus = 'ok';
       latestQuarter = valid[7].quarter;
-      recent4GM = Number((valid.slice(4, 8).reduce((s, q) => s + q.gm, 0) / 4).toFixed(2));
-      prev4GM = Number((valid.slice(0, 4).reduce((s, q) => s + q.gm, 0) / 4).toFixed(2));
+      recent4GM = Number(((valid[4].gm + valid[5].gm + valid[6].gm + valid[7].gm) / 4).toFixed(2));
+      prev4GM = Number(((valid[0].gm + valid[1].gm + valid[2].gm + valid[3].gm) / 4).toFixed(2));
+      upgradeActive = recent4GM > prev4GM;
 
-      const hasMix = valid[7].mix !== null && valid[6].mix !== null;
-      hasProductMixField = hasMix;
-      if (hasMix) {
-        productMixRising = valid[7].mix > valid[6].mix;
-        upgradeActive = recent4GM > prev4GM && productMixRising;
-      } else {
-        upgradeActive = recent4GM > prev4GM;
+      // 選填：若有提供產品組合／高階占比則一併記錄
+      if (valid.every((q) => q.mix !== null)) {
+        hasProductMixField = true;
+        const recent4Mix = (valid[4].mix + valid[5].mix + valid[6].mix + valid[7].mix) / 4;
+        const prev4Mix = (valid[0].mix + valid[1].mix + valid[2].mix + valid[3].mix) / 4;
+        productMixRising = recent4Mix > prev4Mix;
       }
     }
   }
@@ -432,15 +439,23 @@ export function computeP4DepCalendar({ quarterlyData = [], monthlyRev = [] }) {
     return row;
   });
 
-  const latestQ = qList[qList.length - 1];
+  const latestQ =
+    [...qList].reverse().find((x) => x.depreciation !== null && x.depreciation > 0) ||
+    qList[qList.length - 1];
   const latestDepSingleQYoY = latestQ ? latestQ.depYoY : null;
 
-  // 近 4 季折舊合計 YoY（與前 4 季比）
+  // 近 4 季折舊合計 YoY（與前 4 季比；任一季缺值則回 null，絕不當 0 加總）
   let depGrowth4Q = null;
   if (qList.length >= 8) {
-    const recent4Sum = qList.slice(-4).reduce((s, x) => s + (x.depreciation || 0), 0);
-    const prev4Sum = qList.slice(-8, -4).reduce((s, x) => s + (x.depreciation || 0), 0);
-    depGrowth4Q = pctChange(recent4Sum, prev4Sum);
+    const recent4 = qList.slice(-4);
+    const prev4 = qList.slice(-8, -4);
+    const allRecentValid = recent4.every((x) => x.depreciation !== null && x.depreciation > 0);
+    const allPrevValid = prev4.every((x) => x.depreciation !== null && x.depreciation > 0);
+    if (allRecentValid && allPrevValid) {
+      const recent4Sum = recent4.reduce((s, x) => s + x.depreciation, 0);
+      const prev4Sum = prev4.reduce((s, x) => s + x.depreciation, 0);
+      depGrowth4Q = pctChange(recent4Sum, prev4Sum);
+    }
   }
 
   // 營收增速：近 3 月營收 YoY 平均（沿用 P1 recent3Avg 定義）
@@ -568,6 +583,14 @@ export function computeP4DepCalendar({ quarterlyData = [], monthlyRev = [] }) {
       source: 'P4_RULE_ENGINE',
     });
   } else {
+    // 黃燈成因分支：gap 為負才是真吃毛利；gap 為正但 CapEx/折舊比 < 1 屬擴產偏低
+    if (gap !== null && gap < 0) {
+      lightLabel = '折舊增速超前，觀察毛利率';
+    } else if (latestCapexDepRatio !== null && latestCapexDepRatio < P4_THRESHOLDS.CAPEX_DEP_LOW) {
+      lightLabel = '折舊已被營收吸收，擴產偏低';
+    } else {
+      lightLabel = '折舊壓力正常';
+    }
     signals.push({
       type: 'DEP_WATCH',
       label: lightLabel,
