@@ -4487,13 +4487,16 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
         const EXT_BARS = 3; // 往右延伸幾根K
         const lastP = macroPivots.length > 0 ? macroPivots[macroPivots.length - 1] : null;
         if (lastP) {
-            const baseIdx = Math.max(macroFloatPoint.idx, lastIdx);
-            macroFloatPoint = {
-                idx: baseIdx + EXT_BARS,
-                price: macroFloatPoint.price, // 同高水平延伸，不沿斜率外推，避免假突破前高/假跌破前低
-                type: 'Float'
-            };
-        }
+    const isUp = macroFloatPoint.price >= lastP.price;
+    const basePrice = isUp
+        ? Math.max(macroFloatPoint.price, lastClose)
+        : Math.min(macroFloatPoint.price, lastClose);
+    macroFloatPoint = {
+        idx: lastIdx + EXT_BARS,
+        price: basePrice,
+        type: 'Float'
+    };
+}
       }
 
     const bbPeriod = 20; const bbStdDev = 2; const bbMa = calculateSMA(closes, bbPeriod);
