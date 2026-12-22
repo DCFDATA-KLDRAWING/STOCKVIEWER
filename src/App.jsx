@@ -4479,7 +4479,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
             }
         }
         
-        // 未定點：浮動端點放在極端值右邊一些，不連最高/最低點，表示還在行進中
+        // 未定點：浮動端點放在極端值右邊一些，同高水平延伸，不連最高/最低點，表示還在行進中
         const lastClose = data[lastIdx].close;
         if (!macroFloatPoint) {
             macroFloatPoint = { idx: lastIdx, price: lastClose, type: 'Float' };
@@ -4488,15 +4488,12 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
         const lastP = macroPivots.length > 0 ? macroPivots[macroPivots.length - 1] : null;
         if (lastP) {
             const baseIdx = Math.max(macroFloatPoint.idx, lastIdx);
-            const basePrice = macroFloatPoint.price;
-            const slope = (basePrice - lastP.price) / Math.max(1, macroFloatPoint.idx - lastP.idx);
             macroFloatPoint = {
                 idx: baseIdx + EXT_BARS,
-                price: basePrice + slope * EXT_BARS,
+                price: macroFloatPoint.price, // 同高水平延伸，不沿斜率外推，避免假突破前高/假跌破前低
                 type: 'Float'
             };
         }
-    }
 
     const bbPeriod = 20; const bbStdDev = 2; const bbMa = calculateSMA(closes, bbPeriod);
     const bbStd = data.map((d, i) => {
