@@ -6,8 +6,9 @@ import FinancialSummaryPanel from './FinancialSummaryPanel';
 const AdvancedInventoryRatioChart = ({ monthlyData, quarterlyData, currencyUnit }) => {
   if (!monthlyData || monthlyData.length === 0) return null;
 
-  const sortedMonthlyData = [...monthlyData].sort((a, b) => new Date(a.month) - new Date(b.month));
+  const sortedMonthlyData = [...monthlyData].sort((a, b) => (a.sortKey || 0) - (b.sortKey || 0));
   const sortedQuarterlyData = [...quarterlyData].sort((a, b) => a.quarter.localeCompare(b.quarter));
+  const latestValidQ = [...sortedQuarterlyData].reverse().find((q) => q.inventory > 0) || null;
 
   const getQuarter = (monthStr) => {
     const parts = monthStr.split(/[-/]/);
@@ -21,10 +22,17 @@ const AdvancedInventoryRatioChart = ({ monthlyData, quarterlyData, currencyUnit 
   const processedData = sortedMonthlyData.map((m, index, arr) => {
     const qLabel = getQuarter(m.month);
     const qData = sortedQuarterlyData.find(q => q.quarter === qLabel);
-    const inventory = qData ? qData.inventory : null;
+    const hasExactInv = qData && qData.inventory > 0;
+    const monthNum = parseInt((m.month.split(/[-/]/)[1] || ''), 10);
+    const isQuarterEnd = monthNum === 3 || monthNum === 6 || monthNum === 9 || monthNum === 12;
+    const inventory = hasExactInv ? Number(qData.inventory) : null;
+    const invBarValue = hasExactInv && isQuarterEnd ? Number(qData.inventory) : null;
+    const isAfterLatestQ = Boolean(latestValidQ && qLabel > latestValidQ.quarter);
+    const estInventory = !hasExactInv && isAfterLatestQ ? Number(latestValidQ.inventory) : null;
     
     let rev3MSum = null;
     let ratio = null;
+    let estRatio = null;
     
     if (index >= 2) {
       const r0 = Number(arr[index].revenue) || 0;
@@ -32,16 +40,25 @@ const AdvancedInventoryRatioChart = ({ monthlyData, quarterlyData, currencyUnit 
       const r2 = Number(arr[index - 2].revenue) || 0;
       rev3MSum = r0 + r1 + r2;
       
-      if (inventory !== null && rev3MSum > 0) {
-        ratio = (Number(inventory) / rev3MSum) * 100;
+      if (rev3MSum > 0) {
+        if (inventory !== null) {
+          ratio = (inventory / rev3MSum) * 100;
+        } else if (estInventory !== null) {
+          estRatio = (estInventory / rev3MSum) * 100;
+        }
       }
     }
 
     return { 
       ...m, 
       revenue: Number(m.revenue),
-      inventory: inventory !== null ? Number(inventory) : null,
+      inventory,
+      invBarValue,
+      estInventory,
       ratio,
+      estRatio,
+      isEstimated: !hasExactInv && estRatio !== null,
+      estSourceQ: latestValidQ?.quarter || '',
       quarterLabel: qLabel
     };
   });
@@ -53,26 +70,48 @@ const AdvancedInventoryRatioChart = ({ monthlyData, quarterlyData, currencyUnit 
   const chartHeight = height - padding.top - padding.bottom;
   const spacing = chartWidth / (processedData.length || 1);
 
-  const allAbsValues = processedData.flatMap(d => [d.revenue, d.inventory].filter(v => v !== null && !isNaN(v)));
+  const allAbsValues = processedData.flatMap(d => [d.revenue, d.invBarValue].filter(v => v !== null && !isNaN(v)));
   const maxAbsValue = Math.max(...allAbsValues, 1) * 1.2;
   
-  const allRatios = processedData.map(d => d.ratio).filter(v => v !== null && !isNaN(v));
+  const allRatios = processedData.flatMap(d => [d.ratio, d.estRatio]).filter(v => v !== null && !isNaN(v));
   const maxRatio = Math.max(...allRatios, 100) * 1.2;
 
   const createPath = (key, isRatio = false) => {
-    const points = processedData.map((d, i) => {
-      if (d[key] === null || isNaN(d[key])) return null;
+    const maxVal = isRatio ? maxRatio : maxAbsValue;
+    let dStr = '';
+    let needMove = true;
+    processedData.forEach((d, i) => {
+      if (d[key] === null || isNaN(d[key])) {
+        needMove = true;
+        return;
+      }
       const x = padding.left + (i + 0.5) * spacing;
-      const maxVal = isRatio ? maxRatio : maxAbsValue;
       const y = padding.top + chartHeight - (d[key] / maxVal) * chartHeight;
-      return { x, y };
-    }).filter(Boolean);
-
-    return points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+      dStr += `${needMove ? 'M' : 'L'} ${x} ${y} `;
+      needMove = false;
+    });
+    return dStr.trim();
   };
+
+  // 虛線估算路徑：從最後一個實值點接到所有估算點
+  const estRatioPoints = [];
+  let lastActualRatioPoint = null;
+  processedData.forEach((d, i) => {
+    const x = padding.left + (i + 0.5) * spacing;
+    if (d.ratio !== null && !isNaN(d.ratio)) {
+      lastActualRatioPoint = { x, y: padding.top + chartHeight - (d.ratio / maxRatio) * chartHeight };
+    } else if (d.estRatio !== null && !isNaN(d.estRatio)) {
+      if (estRatioPoints.length === 0 && lastActualRatioPoint) {
+        estRatioPoints.push(lastActualRatioPoint);
+      }
+      estRatioPoints.push({ x, y: padding.top + chartHeight - (d.estRatio / maxRatio) * chartHeight });
+    }
+  });
+  const pathEstRatio = estRatioPoints.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
 
   const pathRevenue = createPath('revenue', false);
   const pathRatio = createPath('ratio', true);
+  const hasAnyEst = estRatioPoints.length > 0 && latestValidQ;
 
   return (
     <div className="w-full bg-[#18181b] rounded-xl shadow-sm border border-zinc-700 p-3 sm:p-5 flex flex-col items-center">
@@ -80,6 +119,12 @@ const AdvancedInventoryRatioChart = ({ monthlyData, quarterlyData, currencyUnit 
         <span className="flex items-center gap-1"><div className="w-3 h-3 bg-blue-400 rounded-sm"></div> 存貨 ({currencyUnit})</span>
         <span className="flex items-center gap-1"><div className="w-4 h-1 bg-yellow-400"></div> 單月營收</span>
         <span className="flex items-center gap-1"><div className="w-4 h-1 bg-pink-500"></div> 存銷比(%)</span>
+        {hasAnyEst && (
+          <span className="flex items-center gap-1 text-pink-300/80">
+            <div className="w-4 h-0 border-t-2 border-dashed border-pink-400"></div>
+            以 {latestValidQ.quarter} 存貨估算
+          </span>
+        )}
       </div>
 
       <div className="w-full max-w-[850px] mx-auto">
@@ -104,23 +149,24 @@ const AdvancedInventoryRatioChart = ({ monthlyData, quarterlyData, currencyUnit 
             const barWidth = spacing * 0.85; 
             const barX = xCenter - barWidth / 2;
             
-            const invHeight = d.inventory !== null && !isNaN(d.inventory) ? (d.inventory / maxAbsValue) * chartHeight : 0;
+            const invHeight = d.invBarValue !== null && !isNaN(d.invBarValue) ? (d.invBarValue / maxAbsValue) * chartHeight : 0;
             const invY = padding.top + chartHeight - invHeight;
             const showLabel = i % 3 === 0 || i === processedData.length - 1;
+            const displayRatio = d.ratio !== null ? d.ratio : d.estRatio;
 
             return (
               <g key={`bar-${i}`} className="group cursor-pointer">
                 <rect x={xCenter - spacing / 2} y={padding.top} width={spacing} height={chartHeight} fill="transparent" className="hover:fill-zinc-700/40 transition-colors" />
                 
-                {d.inventory !== null && !isNaN(d.inventory) && (
+                {d.invBarValue !== null && !isNaN(d.invBarValue) && (
                   <rect x={barX} y={invY} width={barWidth} height={invHeight} fill="#60a5fa" rx="1" className="opacity-80 group-hover:opacity-100 transition-opacity" />
                 )}
 
                 <g className="opacity-0 group-hover:opacity-100 transition-opacity z-10 pointer-events-none">
                   <rect x={xCenter > width - 80 ? xCenter - 56 : xCenter > 80 ? xCenter - 28 : xCenter} y={padding.top - 36} width="56" height="30" fill="#27272a" fillOpacity="0.95" rx="4" stroke="#52525b" />
-                  {d.ratio !== null && !isNaN(d.ratio) && (
+                  {displayRatio !== null && !isNaN(displayRatio) && (
                     <text x={xCenter > width - 80 ? xCenter - 28 : xCenter > 80 ? xCenter : xCenter + 28} y={padding.top - 20} textAnchor="middle" className="text-[12px] fill-pink-400 font-bold">
-                      {d.ratio.toFixed(1)}%
+                      {displayRatio.toFixed(1)}%{d.isEstimated ? '*' : ''}
                     </text>
                   )}
                   {d.revenue !== null && !isNaN(d.revenue) && (
@@ -145,6 +191,9 @@ const AdvancedInventoryRatioChart = ({ monthlyData, quarterlyData, currencyUnit 
           
           <path d={pathRevenue} fill="none" stroke="#facc15" strokeWidth="2.5" className="drop-shadow-sm" />
           <path d={pathRatio} fill="none" stroke="#ec4899" strokeWidth="2.5" className="drop-shadow-md" />
+          {pathEstRatio && (
+            <path d={pathEstRatio} fill="none" stroke="#f472b6" strokeWidth="2" strokeDasharray="5 4" opacity="0.85" />
+          )}
 
           {processedData.map((d, i) => {
             const xCenter = padding.left + (i + 0.5) * spacing;
@@ -155,6 +204,9 @@ const AdvancedInventoryRatioChart = ({ monthlyData, quarterlyData, currencyUnit 
                 )}
                 {d.ratio !== null && !isNaN(d.ratio) && (
                    <circle cx={xCenter} cy={padding.top + chartHeight - (d.ratio / maxRatio) * chartHeight} r="3.5" fill="#ec4899" stroke="#18181b" strokeWidth="1.5" />
+                )}
+                {d.isEstimated && d.estRatio !== null && !isNaN(d.estRatio) && (
+                   <circle cx={xCenter} cy={padding.top + chartHeight - (d.estRatio / maxRatio) * chartHeight} r="3" fill="#18181b" stroke="#f472b6" strokeWidth="1.5" />
                 )}
               </g>
             );
@@ -293,54 +345,79 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
   const rawToken = finmindToken || localStorage.getItem('MY_STOCK_FINMIND_KEY') || '';
   const token = String(rawToken).trim().replace(/[^\x20-\x7E]/g, '');
   const now = new Date();
-  
-  // 🌟 抓取近 4 年資料，確保 P3 能取得至少近 12 季、P1 能取得近 8 季毛利率與近 6 個月營收 YoY
-  const startDate = new Date(now.getFullYear() - 4, 0, 1).toISOString().split('T')[0];
+  const startDateObj = new Date(now.getFullYear() - 4, now.getMonth(), 1);
+  const startDate = `${startDateObj.getFullYear()}-${String(startDateObj.getMonth() + 1).padStart(2, '0')}-01`;
 
   const buildUrl = (dataset) => {
-    let u = `https://api.finmindtrade.com/api/v4/data?dataset=${dataset}&data_id=${cleanStockCode}&start_date=${startDate}`;
-    if (token) u += `&token=${token}`;
-    return u;
+    const params = new URLSearchParams({
+      dataset,
+      data_id: cleanStockCode,
+      start_date: startDate,
+    });
+    if (token) params.set('token', token);
+    return `https://api.finmindtrade.com/api/v4/data?${params.toString()}`;
   };
 
-  // 同步抓取：月營收、資產負債表、損益表、現金流量表（折舊與未來 P4 CapEx）
+  // 同步抓取：月營收、資產負債表、損益表、現金流量表（四個 dataset 各一次）
   const [revRes, bsRes, isRes, cfRes] = await Promise.all([
-    fetch(buildUrl('TaiwanStockMonthRevenue')).then(r => r.json()),
-    fetch(buildUrl('TaiwanStockBalanceSheet')).then(r => r.json()),
-    fetch(buildUrl('TaiwanStockFinancialStatements')).then(r => r.json()),
-    fetch(buildUrl('TaiwanStockCashFlowsStatement')).then(r => r.json())
+    fetch(buildUrl('TaiwanStockMonthRevenue')).then((r) => r.json()),
+    fetch(buildUrl('TaiwanStockBalanceSheet')).then((r) => r.json()),
+    fetch(buildUrl('TaiwanStockFinancialStatements')).then((r) => r.json()),
+    fetch(buildUrl('TaiwanStockCashFlowsStatement')).then((r) => r.json()),
   ]);
 
-  if (!revRes.data || revRes.data.length === 0) {
-    throw new Error(`找不到股票代號 ${stockCode} 的月營收資料`);
+  if (!revRes?.data || revRes.data.length === 0) {
+    throw new Error(revRes?.msg || `查無 ${cleanStockCode} 月營收資料`);
   }
 
-  // 1. 整理單月營收 (單位換算成「百萬元」) + 同步計算月營收 YoY 供 P1 使用
+  // 1. 整理單月營收 (單位換算成「百萬元」) + 同步計算月營收 YoY / MoM 供 P1 使用
+  // 🛡️ 禁止用 date.slice(0,7)（FinMind date 為公布月），一律改用 revenue_year / revenue_month
+  const revLabel = (r) => `${r.revenue_year}-${String(r.revenue_month).padStart(2, '0')}`;
+  const revKey = (r) => Number(r.revenue_year) * 12 + Number(r.revenue_month);
+
   const allMonthlyData = revRes.data
-    .map(item => {
-      const d = item.date || '';
-      const monthStr = d.substring(0, 7); // YYYY-MM
+    .filter((item) => item.revenue_year != null && item.revenue_month != null)
+    .map((item) => {
+      const y = Number(item.revenue_year);
+      const m = Number(item.revenue_month);
+      const monthStr = revLabel({ revenue_year: y, revenue_month: m });
       const revInMillions = (Number(item.revenue) || 0) / 1000000;
       return {
         month: monthStr,
-        revenue: Math.round(revInMillions * 10) / 10
+        revenue_year: y,
+        revenue_month: m,
+        sortKey: revKey({ revenue_year: y, revenue_month: m }),
+        revenue: Math.round(revInMillions * 10) / 10,
+        rawRevenue: Number(item.revenue) || 0,
       };
     })
-    .filter((v, i, a) => a.findIndex(t => t.month === v.month) === i)
-    .sort((a, b) => a.month.localeCompare(b.month));
+    .filter((v, i, a) => a.findIndex((t) => t.sortKey === v.sortKey) === i)
+    .sort((a, b) => a.sortKey - b.sortKey);
 
   const monthlyData = allMonthlyData.slice(-24);
 
-  // 🌟 P1：計算近月營收 YoY（與去年同月比對）
+  // 🌟 P1：計算近月營收 YoY（與去年同月比對）與 MoM（與前一個所屬月比對）
   const monthlyRevYoY = [];
-  allMonthlyData.forEach((cur) => {
-    const [y, m] = cur.month.split('-').map(Number);
-    const prevYearStr = `${y - 1}-${String(m).padStart(2, '0')}`;
-    const prev = allMonthlyData.find(x => x.month === prevYearStr);
-    if (prev && prev.revenue > 0) {
+  allMonthlyData.forEach((cur, idx) => {
+    const prevYear = allMonthlyData.find(
+      (x) => x.revenue_year === cur.revenue_year - 1 && x.revenue_month === cur.revenue_month
+    );
+    const prevMonth = idx > 0 ? allMonthlyData[idx - 1] : null;
+    const yoyVal =
+      prevYear && prevYear.rawRevenue > 0
+        ? Number((((cur.rawRevenue - prevYear.rawRevenue) / prevYear.rawRevenue) * 100).toFixed(2))
+        : null;
+    const momVal =
+      prevMonth && prevMonth.sortKey === cur.sortKey - 1 && prevMonth.rawRevenue > 0
+        ? Number((((cur.rawRevenue - prevMonth.rawRevenue) / prevMonth.rawRevenue) * 100).toFixed(2))
+        : null;
+
+    if (yoyVal !== null) {
       monthlyRevYoY.push({
         ym: cur.month,
-        yoy: Number((((cur.revenue - prev.revenue) / prev.revenue) * 100).toFixed(2))
+        yoy: yoyVal,
+        mom: momVal,
+        revenue: cur.revenue,
       });
     }
   });
@@ -380,11 +457,9 @@ const fetchFinMindInventoryData = async (stockCode, finmindToken = '') => {
     const val = rawVal / 1000000; // 統一換算成「百萬元」
     const originName = String(row.origin_name || '');
 
-    if (
-      typeStr === 'CurrentContractLiabilities' ||
-      typeStr === 'NoncurrentContractLiabilities'
-    ) {
-      bsMap[qKey].contractLiab = (bsMap[qKey].contractLiab || 0) + val;
+    // 合約負債口徑定版：只抓流動負債 CurrentContractLiabilities
+    if (typeStr === 'CurrentContractLiabilities') {
+      bsMap[qKey].contractLiab = val;
     } else if (typeStr === 'Inventories') {
       bsMap[qKey].inventory = val;
     } else if (
