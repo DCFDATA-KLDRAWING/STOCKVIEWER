@@ -4479,20 +4479,22 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
             }
         }
         
-        // 如果最新的收盤價比極端值還猛，讓虛線直接對齊最新收盤價
+        // 未定點：浮動端點放在極端值右邊一些，不連最高/最低點，表示還在行進中
         const lastClose = data[lastIdx].close;
-        if (macroFloatPoint) {
-            // 簡單判斷最後一段的方向
-            const lastP = macroPivots.length > 0 ? macroPivots[macroPivots.length - 1].price : 0;
-            const isPointingUp = macroFloatPoint.price > lastP;
-            
-            if (isPointingUp && lastClose > macroFloatPoint.price) {
-                macroFloatPoint = { idx: lastIdx, price: lastClose, type: 'Float' };
-            } else if (!isPointingUp && lastClose < macroFloatPoint.price) {
-                macroFloatPoint = { idx: lastIdx, price: lastClose, type: 'Float' };
-            }
-        } else {
+        if (!macroFloatPoint) {
             macroFloatPoint = { idx: lastIdx, price: lastClose, type: 'Float' };
+        }
+        const EXT_BARS = 3; // 往右延伸幾根K
+        const lastP = macroPivots.length > 0 ? macroPivots[macroPivots.length - 1] : null;
+        if (lastP) {
+            const baseIdx = Math.max(macroFloatPoint.idx, lastIdx);
+            const basePrice = macroFloatPoint.price;
+            const slope = (basePrice - lastP.price) / Math.max(1, macroFloatPoint.idx - lastP.idx);
+            macroFloatPoint = {
+                idx: baseIdx + EXT_BARS,
+                price: basePrice + slope * EXT_BARS,
+                type: 'Float'
+            };
         }
     }
 
