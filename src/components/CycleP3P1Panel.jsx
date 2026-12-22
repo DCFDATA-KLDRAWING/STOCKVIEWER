@@ -114,11 +114,33 @@ export default function CycleP3P1Panel({
             ) : (
               <div className="text-[11px] text-slate-500">需至少近 6 個月營收 YoY</div>
             )}
+
+            {/* 近兩月營收並列（營收 / YoY / MoM） */}
+            {monthlyRev.length > 0 && (
+              <div className="mt-1 pt-1.5 border-t border-slate-800 flex flex-col gap-0.5 text-[10px] font-mono">
+                {monthlyRev.slice(-2).map((m) => {
+                  const yoyStr = m.yoy != null ? `${m.yoy > 0 ? '+' : ''}${Number(m.yoy).toFixed(1)}%` : '—';
+                  const momStr = m.mom != null ? `${m.mom > 0 ? '+' : ''}${Number(m.mom).toFixed(1)}%` : '—';
+                  const yoyCls = m.yoy == null ? 'text-slate-500' : m.yoy >= 0 ? 'text-rose-400' : 'text-emerald-400';
+                  const momCls = m.mom == null ? 'text-slate-500' : m.mom >= 0 ? 'text-rose-400' : 'text-emerald-400';
+                  return (
+                    <div key={m.ym} className="flex flex-wrap items-center gap-x-1.5 text-slate-300">
+                      <span className="text-slate-400">{m.ym}</span>
+                      <span>營收 {m.revenue != null ? `${Number(m.revenue).toFixed(1)} 百萬` : '—'}</span>
+                      <span className="text-slate-600">｜</span>
+                      <span>YoY <span className={yoyCls}>{yoyStr}</span></span>
+                      <span className="text-slate-600">｜</span>
+                      <span>MoM <span className={momCls}>{momStr}</span></span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* 升級動能 */}
+          {/* 升級動能（毛利率代理） */}
           <div className="bg-slate-900/80 border border-slate-700/60 rounded-lg p-2.5 flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center justify-between">
               <span className="font-bold text-slate-300">升級動能（毛利率代理）</span>
               <span className={p1.upgrade.active ? 'text-emerald-400 font-bold' : 'text-slate-500 font-bold'}>
                 {p1.upgrade.status === 'insufficient' ? '資料不足' : p1.upgrade.active ? '● 亮燈' : '○ 未亮'}
@@ -130,12 +152,12 @@ export default function CycleP3P1Panel({
                   近 4 季均 <span className="text-slate-200 font-bold">{p1.upgrade.recent4GM}%</span> vs 前 4 季均{' '}
                   <span className="text-slate-200 font-bold">{p1.upgrade.prev4GM}%</span>
                 </div>
-                <div className="text-amber-300/90 text-[10px] font-sans mt-0.5">
+                <div className="text-[10px] text-amber-300/80 mt-0.5">
                   ※ {p1.upgrade.proxyNote}（非 AI 判斷）
                 </div>
               </div>
             ) : (
-              <div className="text-[11px] text-slate-500">需至少近 8 季毛利率資料</div>
+              <div className="text-[11px] text-slate-500">需至少近 8 季毛利率</div>
             )}
           </div>
         </div>
