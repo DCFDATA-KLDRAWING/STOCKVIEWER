@@ -10340,6 +10340,25 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
             })}
           </g>
 
+          // 查價中用 crosshair.idx，沒查價用最新一根；夾住範圍防未來空白區越界
+const curIdx = data.length > 0
+  ? Math.min(Math.max(crosshair?.idx ?? (data.length - 1), 0), data.length - 1)
+  : -1;
+const cur = curIdx >= 0 ? (data[curIdx] || {}) : {};
+// 缺值顯示 —，不顯示 0 / NaN / undefined；真 0 要顯示 0
+const fmtVal = (v, digits = 2) => {
+  if (v == null || isNaN(v)) return '—';
+  const n = Number(v);
+  const d = (digits === 2 && n !== 0 && Math.abs(n) < 0.01) ? 3 : digits;
+  return n.toFixed(d);
+};
+const fmtInt = (v) =>
+  (v == null || isNaN(v)) ? '—' : Math.round(Number(v)).toLocaleString('en-US');
+const fmtSignedInt = (v) => {
+  if (v == null || isNaN(v)) return '—';
+  const n = Math.round(Number(v));
+  return `${n > 0 ? '+' : ''}${n.toLocaleString('en-US')}`;
+};
           {/* ✨ 動態渲染所有啟用的副圖 (包含 TOWER) */}
           {activeSubCharts.map((chartType, index) => {
              // 💡 關鍵：每個副圖的起始 Y 座標 = 主圖 + 成交量 + (前面有幾個副圖 * 單一副圖的高度)
@@ -10421,7 +10440,9 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                                   }
                                   return null;
                               })}                             
-                             <text x={paddingLeft} y={15} fill="#eab308" fontSize="10" fontWeight="bold">動能</text>
+                             <text x={paddingLeft} y={15} fill="#eab308" fontSize="10" fontWeight="bold">
+  動能 <tspan fill="#eab308">{fmtVal(cur.edwinMomentum, 2)}</tspan>
+</text>
                           </g>
                       );
                   })()}
