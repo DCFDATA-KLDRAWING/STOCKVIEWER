@@ -4466,6 +4466,38 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
                         }
                     }
                 }
+                // ✨ 尾端突破補丁 v4：細折轉向確認＋突破前波高/低，兩條件齊全才粗細同轉
+                if (currentTailTrend === -1) {
+                    const lowBarHigh = data[currentExtreme.idx].high;
+                    let runHigh = -Infinity;
+                    let breakBar = -1;
+                    for (let i = currentExtreme.idx + 1; i < data.length; i++) {
+                        runHigh = Math.max(runHigh, data[i].high);
+                        if (data[i].close > lowBarHigh && runHigh > tBase) { breakBar = i; break; }
+                    }
+                    if (breakBar !== -1) {
+                        if (currentExtreme.idx !== lastMacro.idx && !confirmedTail.find(x => x.idx === currentExtreme.idx)) {
+                            confirmedTail.push(currentExtreme);
+                        }
+                        currentTailTrend = 1;
+                        macroTurnSignals[breakBar] = 'Up';
+                    }
+                } else if (currentTailTrend === 1) {
+                    const highBarLow = data[currentExtreme.idx].low;
+                    let runLow = Infinity;
+                    let breakBar = -1;
+                    for (let i = currentExtreme.idx + 1; i < data.length; i++) {
+                        runLow = Math.min(runLow, data[i].low);
+                        if (data[i].close < highBarLow && runLow < tBase) { breakBar = i; break; }
+                    }
+                    if (breakBar !== -1) {
+                        if (currentExtreme.idx !== lastMacro.idx && !confirmedTail.find(x => x.idx === currentExtreme.idx)) {
+                            confirmedTail.push(currentExtreme);
+                        }
+                        currentTailTrend = -1;
+                        macroTurnSignals[breakBar] = 'Down';
+                    }
+                }
 
                 // 💡 魔法時刻：將掃描過程中確認的洗盤轉折，正式寫入 macroPivots (變成實體線)
                 if (confirmedTail.length > 0) {
@@ -4487,16 +4519,17 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
         const EXT_BARS = 3; // 往右延伸幾根K
         const lastP = macroPivots.length > 0 ? macroPivots[macroPivots.length - 1] : null;
         if (lastP) {
-    const isUp = macroFloatPoint.price >= lastP.price;
-    const basePrice = isUp
-        ? Math.max(macroFloatPoint.price, lastClose)
-        : Math.min(macroFloatPoint.price, lastClose);
-    macroFloatPoint = {
-        idx: lastIdx + EXT_BARS,
-        price: basePrice,
-        type: 'Float'
-    };
-}
+            const baseIdx = Math.max(macroFloatPoint.idx, lastIdx);
+            const goingUp = lastP.type === 'Low';
+            const floatPrice = goingUp
+                ? Math.max(macroFloatPoint.price, lastClose)
+                : Math.min(macroFloatPoint.price, lastClose);
+            macroFloatPoint = {
+                idx: baseIdx + EXT_BARS,
+                price: floatPrice,
+                type: 'Float'
+            };
+        }
       }
 
     const bbPeriod = 20; const bbStdDev = 2; const bbMa = calculateSMA(closes, bbPeriod);
