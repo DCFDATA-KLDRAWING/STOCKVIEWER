@@ -3772,17 +3772,40 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
           // 分K抓30天，大盤日K抓360天 (富果極限)
           fromDate.setDate(toDate.getDate() - (isIntra ? 30 : 360));
           const apiTf = isIntra ? currentTf : 'D';
-          const histUrl = `https://api.fugle.tw/marketdata/v1.0/stock/historical/candles/${targetSymbol}?timeframe=${apiTf}&from=${fromDate.toISOString().split('T')[0]}&to=${toDate.toISOString().split('T')[0]}`;
+          const fieldsParam = 'fields=open,high,low,close,volume,turnover';
+          const histUrl = `https://api.fugle.tw/marketdata/v1.0/stock/historical/candles/${targetSymbol}?timeframe=${apiTf}&from=${fromDate.toISOString().split('T')[0]}&to=${toDate.toISOString().split('T')[0]}&${fieldsParam}`;
           const histRes = await fetch(histUrl, { headers: { 'X-API-KEY': toSafeHeader(userApiKey) } });
           if (histRes.status === 401 || histRes.status === 403) throw new Error("⚠️ 金鑰無效或沒有權限，請點擊右上角重新設定 API 金鑰！");
           if (!histRes.ok) throw new Error(`無法取得歷史資料 (HTTP ${histRes.status})`);
           
           const histData = await histRes.json();
-          candles = histData.data.reverse().map(d => ({
-              date: isIntra ? d.date.replace('T', ' ').substring(0, 16) : d.date,
-              open: d.open, high: d.high, low: d.low, close: d.close, volume: Math.round(d.volume / 1000),
-              turnover: d.turnover || 0 // ✨ 補上成交金額
-          }));
+          candles = histData.data.reverse().map(d => {
+              const hasTurnover = d.turnover != null && Number(d.turnover) > 0;
+              let vol;
+              let isVolEst = false;
+              if (isIndex) {
+                  if (hasTurnover) {
+                      vol = Math.round(Number(d.turnover) / 1e8); // 指數：成交金額（億）
+                  } else if (d.volume && d.close) {
+                      vol = Math.round((Number(d.volume) * Number(d.close)) / 1e8); // 缺值粗估
+                      isVolEst = true;
+                  } else {
+                      vol = null; // 缺值給 null，不給假 0
+                  }
+              } else {
+                  vol = Math.round(d.volume / 1000); // 個股維持張
+              }
+              return {
+                  date: isIntra ? d.date.replace('T', ' ').substring(0, 16) : d.date,
+                  open: d.open,
+                  high: d.high,
+                  low: d.low,
+                  close: d.close,
+                  volume: vol,
+                  turnover: d.turnover || 0, // ✨ 補上成交金額
+                  isVolEst
+              };
+          });
       } else {
           // ─── 模式 B：日K/週K/月K 切換成 FinMind (抓取 1200 天超長歷史！) ───
           fromDate.setDate(toDate.getDate() - 1200); // ✨ 往前推約 3 年多
@@ -3857,9 +3880,21 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
               const close = quote.closePrice || quote.lastPrice || quote.previousClose;
               let volume = quote.total?.tradeVolume || 0;
               let turnover = quote.total?.tradeValue || 0; // ✨ 補上成交金額
+              let isVolEst = false;
+
+              if (isIndex) {
+                if (turnover > 0) {
+                  volume = Math.round(turnover / 1e8);
+                } else if (volume > 0 && close > 0) {
+                  volume = Math.round((volume * 1000 * close) / 1e8);
+                  isVolEst = true;
+                } else {
+                  volume = null;
+                }
+              }
 
               if (open != null && close != null) {
-                const currentCandle = { date: quote.date || new Date().toISOString().split('T')[0], open, high, low, close, volume };
+                const currentCandle = { date: quote.date || new Date().toISOString().split('T')[0], open, high, low, close, volume, turnover, isVolEst };
                 const lastIdx = candles.length - 1;
                 if (lastIdx >= 0 && candles[lastIdx].date === currentCandle.date) candles[lastIdx] = currentCandle; 
                 else candles.push(currentCandle); 
@@ -6955,6 +6990,8 @@ const TrendChart = ({ data, timeframe, stockName, toggles, showFvgIndicator, set
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [crosshair, setCrosshair] = useState(null); 
   const [chartModal, setChartModal] = useState(null);
+  const isIndexSymbol = String(realSymbol || '').toUpperCase().startsWith('IX');
+  const volUnit = isIndexSymbol ? '億' : '張';
  
   
 
@@ -10746,7 +10783,10 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
             const changeSign = changeRatio > 0 ? '+' : '';
             
             tooltipLines.push({ color: changeColor, text: `漲跌： ${changeSign}${changeRatio.toFixed(2)}%` });
-            tooltipLines.push({ color: '#e2e8f0', text: `量： ${hoverD?.volume} 張` });
+            const volText = (hoverD?.volume != null && !isNaN(hoverD.volume))
+              ? `${Math.round(Number(hoverD.volume)).toLocaleString('en-US')} ${volUnit}${hoverD.isVolEst ? ' (估)' : ''}`
+              : '—';
+            tooltipLines.push({ color: '#e2e8f0', text: `量： ${volText}` });
             
             if (activeIndicators === 'EdwinMomentum' && hoverD?.edwinMomentum !== undefined) {
                 const momVal = hoverD.edwinMomentum;
@@ -10766,7 +10806,8 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                 tooltipLines.push({ color: '#f59e0b', text: `融資成本： ${hoverD.marginCost.toFixed(2)}` });
             }
             if (toggles.showVolume && vmaParams?.vma1?.show !== false) {
-                tooltipLines.push({ color: vmaParams?.vma1?.c || '#f59e0b', text: `VMA${vmaParams?.vma1?.p || 5}： ${hoverD?.vma1?.toFixed(2) || '-'}` });
+                const v1 = (hoverD?.vma1 != null && !isNaN(hoverD.vma1)) ? `${Math.round(Number(hoverD.vma1)).toLocaleString('en-US')} ${volUnit}` : '—';
+                tooltipLines.push({ color: vmaParams?.vma1?.c || '#f59e0b', text: `VMA${vmaParams?.vma1?.p || 5}： ${v1}` });
             }
 
             if (toggles.showTooltipDetail) {
@@ -10783,8 +10824,14 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                     tooltipLines.push({ color: '#d946ef', text: `SAR： ${hoverD?.sar?.toFixed(2) || '-'}` });
                 }
                 if (toggles.showVolume) {
-                    if (vmaParams?.vma2?.show !== false) tooltipLines.push({ color: vmaParams?.vma2?.c || '#8b5cf6', text: `VMA${vmaParams?.vma2?.p || 13}： ${hoverD?.vma2?.toFixed(2) || '-'}` });
-                    if (vmaParams?.vma3?.show !== false) tooltipLines.push({ color: vmaParams?.vma3?.c || '#10b981', text: `VMA${vmaParams?.vma3?.p || 34}： ${hoverD?.vma3?.toFixed(2) || '-'}` });
+                    if (vmaParams?.vma2?.show !== false) {
+                        const v2 = (hoverD?.vma2 != null && !isNaN(hoverD.vma2)) ? `${Math.round(Number(hoverD.vma2)).toLocaleString('en-US')} ${volUnit}` : '—';
+                        tooltipLines.push({ color: vmaParams?.vma2?.c || '#8b5cf6', text: `VMA${vmaParams?.vma2?.p || 13}： ${v2}` });
+                    }
+                    if (vmaParams?.vma3?.show !== false) {
+                        const v3 = (hoverD?.vma3 != null && !isNaN(hoverD.vma3)) ? `${Math.round(Number(hoverD.vma3)).toLocaleString('en-US')} ${volUnit}` : '—';
+                        tooltipLines.push({ color: vmaParams?.vma3?.c || '#10b981', text: `VMA${vmaParams?.vma3?.p || 34}： ${v3}` });
+                    }
                 }
 
                 if (activeIndicators === 'MACD') {
