@@ -10564,7 +10564,7 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                                   <path d={data.map((d, i) => (d.kd && d.kd.k != null) ? `${i===0?'M':'L'} ${getX(i)} ${getKdY(d.kd.k)}` : '').join(' ')} stroke="#f59e0b" strokeWidth="1.5" fill="none" />
                                   <path d={data.map((d, i) => (d.kd && d.kd.d != null) ? `${i===0?'M':'L'} ${getX(i)} ${getKdY(d.kd.d)}` : '').join(' ')} stroke="#38bdf8" strokeWidth="1.5" fill="none" />
                                   
-                                  <text x={paddingLeft} y={15} fill="#f59e0b" fontSize="10" fontWeight="bold">KD ({indicatorParams.kd.rsv}, {indicatorParams.kd.k}, {indicatorParams.kd.d})</text>
+                                  <text x={paddingLeft} y={15} fill="#f59e0b" fontSize="10" fontWeight="bold">KD ({indicatorParams.kd.rsv}, {indicatorParams.kd.k}, {indicatorParams.kd.d})<tspan fill="#f59e0b">  K {fmtVal(cur.kd?.k, 1)}</tspan><tspan fill="#38bdf8">  D {fmtVal(cur.kd?.d, 1)}</tspan></text>
                                   
                                   
                                   
@@ -10581,7 +10581,7 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                                   <path d={data.map((d, i) => (d.rsi && d.rsi.rsi1 != null) ? `${i===0||data[i-1]?.rsi?.rsi1==null?'M':'L'} ${getX(i)} ${getRsiY(d.rsi.rsi1)}` : '').join(' ')} stroke="#ec4899" strokeWidth="1.5" fill="none" />
                                   <path d={data.map((d, i) => (d.rsi && d.rsi.rsi2 != null) ? `${i===0||data[i-1]?.rsi?.rsi2==null?'M':'L'} ${getX(i)} ${getRsiY(d.rsi.rsi2)}` : '').join(' ')} stroke="#38bdf8" strokeWidth="1.5" fill="none" />
                                   
-                                  <text x={paddingLeft} y={15} fill="#ec4899" fontSize="10" fontWeight="bold">RSI ({indicatorParams.rsi.p1}, {indicatorParams.rsi.p2})</text>
+                                  <text x={paddingLeft} y={15} fill="#ec4899" fontSize="10" fontWeight="bold">RSI ({indicatorParams.rsi.p1}, {indicatorParams.rsi.p2})<tspan fill="#ec4899">  RSI6 {fmtVal(cur.rsi?.rsi1, 1)}</tspan><tspan fill="#38bdf8">  RSI12 {fmtVal(cur.rsi?.rsi2, 1)}</tspan></text>
 
                                   {/* ✨ 新增：RSI 右側 80/50/20 標籤 */}
                                   
@@ -10616,12 +10616,7 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                           <path d={makeDmiPath('mdi')} stroke="#22c55e" strokeWidth="1.5" fill="none" />
                           <path d={makeDmiPath('adx')} stroke="#facc15" strokeWidth="1.8" fill="none" />
 
-                          <text x={paddingLeft} y={15} fill="#f8fafc" fontSize="10" fontWeight="bold">
-                            DMI ({indicatorParams.dmi?.p || 13})
-                          </text>
-                          <text x={paddingLeft + 55} y={15} fill="#ef4444" fontSize="9" fontWeight="bold">+DI</text>
-                          <text x={paddingLeft + 80} y={15} fill="#22c55e" fontSize="9" fontWeight="bold">-DI</text>
-                          <text x={paddingLeft + 105} y={15} fill="#facc15" fontSize="9" fontWeight="bold">ADX</text>
+                          <text x={paddingLeft} y={15} fill="#f8fafc" fontSize="10" fontWeight="bold">DMI ({indicatorParams.dmi?.p || 13})<tspan fill="#ef4444">  +DI {fmtVal(cur.dmi?.pdi, 1)}</tspan><tspan fill="#22c55e">  -DI {fmtVal(cur.dmi?.mdi, 1)}</tspan><tspan fill="#facc15">  ADX {fmtVal(cur.dmi?.adx, 1)}</tspan></text>
                         </g>
                       );
                   })()}
@@ -10665,11 +10660,7 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                           <path d={makeMtmPath('val')} stroke="#38bdf8" strokeWidth="1.6" fill="none" />
                           <path d={makeMtmPath('ma')} stroke="#facc15" strokeWidth="1.5" fill="none" />
 
-                          <text x={paddingLeft} y={15} fill="#f8fafc" fontSize="10" fontWeight="bold">
-                            MTM ({indicatorParams.mtm?.p || 10}, {indicatorParams.mtm?.ma || 10})
-                          </text>
-                          <text x={paddingLeft + 85} y={15} fill="#38bdf8" fontSize="9" fontWeight="bold">──MTM</text>
-                          <text x={paddingLeft + 125} y={15} fill="#facc15" fontSize="9" fontWeight="bold">──MA</text>
+                          <text x={paddingLeft} y={15} fill="#f8fafc" fontSize="10" fontWeight="bold">MTM ({indicatorParams.mtm?.p || 10}, {indicatorParams.mtm?.ma || 10})<tspan fill="#38bdf8">  MTM {fmtVal(cur.mtm?.val)}</tspan><tspan fill="#facc15">  MA {fmtVal(cur.mtm?.ma)}</tspan></text>
                         </g>
                       );
                   })()}
