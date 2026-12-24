@@ -6988,7 +6988,12 @@ const TrendChart = ({ data, timeframe, stockName, toggles, showFvgIndicator, set
   const scrollContainerRef = useRef(null);
   const svgRef = useRef(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [crosshair, setCrosshair] = useState(null); 
+  const [crosshair, setCrosshair] = useState(null);
+  const curIdx = Math.min(Math.max(crosshair?.idx ?? (data.length - 1), 0), data.length - 1);
+  const cur = data[curIdx] || {};
+  const fmtVal = (v, digits = 2) => (v == null || isNaN(v)) ? '—' : Number(v).toFixed((digits === 2 && Number(v) !== 0 && Math.abs(Number(v)) < 0.01) ? 3 : digits);
+  const fmtInt = (v) => (v == null || isNaN(v)) ? '—' : Math.round(v).toLocaleString('en-US');
+  const fmtSignedInt = (v) => (v == null || isNaN(v)) ? '—' : (v > 0 ? '+' : '') + Math.round(v).toLocaleString('en-US');
   const [chartModal, setChartModal] = useState(null);
   const isIndexSymbol = String(realSymbol || '').toUpperCase().startsWith('IX');
   const volUnit = isIndexSymbol ? '億' : '張';
@@ -10542,7 +10547,7 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                                   })}
                                   <path d={data.map((d, i) => (d.macd && d.macd.dif != null) ? `${i===0?'M':'L'} ${getX(i)} ${getMyY(d.macd.dif)}` : '').join(' ')} stroke="#38bdf8" strokeWidth="1.5" fill="none" />
                                   <path d={data.map((d, i) => (d.macd && d.macd.macd != null) ? `${i===0?'M':'L'} ${getX(i)} ${getMyY(d.macd.macd)}` : '').join(' ')} stroke="#f59e0b" strokeWidth="1.5" fill="none" />
-                                  <text x={paddingLeft} y={15} fill="#38bdf8" fontSize="10" fontWeight="bold">MACD ({indicatorParams.macd.fast}, {indicatorParams.macd.slow}, {indicatorParams.macd.signal})</text>
+                                  <text x={paddingLeft} y={15} fill="#38bdf8" fontSize="10" fontWeight="bold">MACD ({indicatorParams.macd.fast}, {indicatorParams.macd.slow}, {indicatorParams.macd.signal})<tspan fill="#38bdf8">  DIF {fmtVal(cur.macd?.dif)}</tspan><tspan fill="#f59e0b">  DEA {fmtVal(cur.macd?.macd)}</tspan><tspan fill={(cur.macd?.osc ?? 0) >= 0 ? '#ef4444' : '#22c55e'}>  柱 {fmtVal(cur.macd?.osc)}</tspan></text>
                                   
                                   
                               </g>);
