@@ -10411,8 +10411,7 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                           <path d={data.map((d, i) => `${i===0?'M':'L'} ${getX(i)} ${getObvY(d.obv)}`).join(' ')} stroke="#eab308" strokeWidth="2" fill="none" />
                           <path d={data.map((d, i) => d.obvMa != null ? `${i===0||data[i-1]?.obvMa== null?'M':'L'} ${getX(i)} ${getObvY(d.obvMa)}` : '').join(' ')} stroke="#38bdf8" strokeWidth="1.5" strokeDasharray="4,4" fill="none" />
                           
-                          <text x={paddingLeft} y={15} fill="#eab308" fontSize="10" fontWeight="bold">OBV</text>
-                          <text x={paddingLeft + 40} y={15} fill="#38bdf8" fontSize="10" fontWeight="bold">MA({indicatorParams.obv?.ma || 20})</text>
+                          <text x={paddingLeft} y={15} fill="#eab308" fontSize="10" fontWeight="bold">OBV {fmtInt(cur.obv)}<tspan fill="#38bdf8">  MA({indicatorParams.obv?.ma || 20}) {fmtInt(cur.obvMa)}</tspan></text>
                           
                           
                       </g>);
@@ -10463,7 +10462,7 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                                   }
                                   return null;
                               })}                             
-                             <text x={paddingLeft} y={15} fill="#eab308" fontSize="10" fontWeight="bold">動能</text>
+                             <text x={paddingLeft} y={15} fill="#eab308" fontSize="10" fontWeight="bold">動能 {fmtVal(cur.edwinMomentum)}</text>
                           </g>
                       );
                   })()}
@@ -10498,9 +10497,12 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                                   const color = val >= 0 ? '#ef4444' : '#22c55e';
                                   return <rect key={`inst-${i}`} x={getX(i) - candleWidth / 2} y={Math.min(y, zeroY)} width={candleWidth} height={Math.max(1, Math.abs(y - zeroY))} fill={color} opacity="0.8"/>;
                               })}
-                              <text x={paddingLeft} y={15} fill="#f8fafc" fontSize="10" fontWeight="bold">
-                                  {chartType === '外資' ? '外資買賣超(張)' : chartType === '投信' ? '投信買賣超(張)' : chartType === '自營' ? '自營商買賣超(張)' : '投信+外資 合計買賣超(張)'}
-                              </text>
+                              {(() => {
+                                  const val = chartType === '外資' ? cur.foreign : chartType === '投信' ? cur.trust : chartType === '自營' ? cur.dealer : (cur.foreign == null && cur.trust == null ? null : (cur.foreign ?? 0) + (cur.trust ?? 0));
+                                  const valColor = val == null ? '#94a3b8' : val >= 0 ? '#ef4444' : '#22c55e';
+                                  const label = chartType === '外資' ? '外資(張)' : chartType === '投信' ? '投信(張)' : chartType === '自營' ? '自營(張)' : '投+外(張)';
+                                  return <text x={paddingLeft} y={15} fill="#f8fafc" fontSize="10" fontWeight="bold">{label}<tspan fill={valColor}>  {fmtSignedInt(val)}</tspan></text>;
+                              })()}
                           </g>
                       );
                   })()}
@@ -10520,8 +10522,7 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
                               return <rect key={`margin-${i}`} x={getX(i) - candleWidth / 2} y={Math.min(y, zeroY)} width={candleWidth} height={Math.max(1, Math.abs(y - zeroY))} fill={(d.marginDiff || 0) >= 0 ? '#ef4444' : '#22c55e'} opacity="0.7"/>; 
                           })}
                           <path d={data.map((d, i) => `${i===0?'M':'L'} ${getX(i)} ${getMarginY(d.shortDiff || 0)}`).join(' ')} stroke="#3b82f6" strokeWidth="1.5" fill="none" />
-                          <text x={paddingLeft} y={15} fill="#ef4444" fontSize="10" fontWeight="bold">融資增減(柱)</text>
-                          <text x={paddingLeft + 80} y={15} fill="#3b82f6" fontSize="10" fontWeight="bold">融券增減(線)</text>
+                          <text x={paddingLeft} y={15} fill={(cur.marginDiff ?? 0) >= 0 ? '#ef4444' : '#22c55e'} fontSize="10" fontWeight="bold">融資 {fmtSignedInt(cur.marginDiff)}<tspan fill="#3b82f6">  融券 {fmtSignedInt(cur.shortDiff)}</tspan></text>
                       </g>);
                   })()}
                   
