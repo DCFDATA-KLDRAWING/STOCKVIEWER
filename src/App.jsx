@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
-import { getFirestore, doc, setDoc, getDoc } from 'firebase/firestore';
+import { getFirestore, doc, setDoc, getDoc, deleteField } from 'firebase/firestore';
 import ChipChart from './components/ChipChart';
 import InventoryAnalysisModal from './components/InventoryAnalysisModal';
 import DcfValuationModal from './components/DcfValuationModal';
@@ -2706,10 +2706,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
         const docSnap = await getDoc(docRef);
         if (docSnap.exists()) {
           const data = docSnap.data();
-          if (data.userApiKey) {
-            setUserApiKey(data.userApiKey);
-            setShowKeySetup(false);
-          }
+          
           if (data.indicatorParams) setIndicatorParams(data.indicatorParams);
           if (data.maParams) setMaParams(data.maParams);
           if (data.vmaParams) setVmaParams(data.vmaParams);
@@ -2729,7 +2726,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
       try {
         const docRef = doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'main');
         setDoc(docRef, {
-          userApiKey,
+          userApiKey: deleteField(),
           indicatorParams,
           maParams,
           vmaParams,
@@ -2739,7 +2736,7 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
       } catch (e) { console.error("Firestore write error", e); }
     }, 1500); 
     return () => clearTimeout(timeoutId);
-  }, [userApiKey, indicatorParams, maParams, vmaParams, customStrategies, savedLayouts, user, dbLoaded]);
+  }, [indicatorParams, maParams, vmaParams, customStrategies, savedLayouts, user, dbLoaded]);
 
   // ✨ AI 讀圖與排行榜狀態 (加入 localStorage 記憶功能)
   const [isRankingOpen, setIsRankingOpen] = useState(false); // ✨ 改為 true，一進 APP 就預設打開！
