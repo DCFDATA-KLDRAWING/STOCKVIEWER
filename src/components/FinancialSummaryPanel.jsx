@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import {
   computeP1Momentum,
   computeP3Signals,
@@ -190,6 +190,9 @@ export default function FinancialSummaryPanel({ result, p1: p1Prop, p3: p3Prop, 
     };
   }, [result, p1Prop, p3Prop, p4Prop]);
 
+  useEffect(() => {
+  if (summary) window.__financialSummary = summary;
+}, [summary]);
   if (!summary) return null;
 
   const gradeCls = !summary.grade
