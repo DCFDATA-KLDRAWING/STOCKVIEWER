@@ -3213,14 +3213,26 @@ const [hasUsedRank, setHasUsedRank] = useState(false);
     window.open(`https://www.google.com/search?udm=50&q=${encodeURIComponent(query)}`, '_blank');
   };
   
-  const handleGoogleAIAnalysis = () => {
+  const handleGoogleAIAnalysis = (withModules = false) => {
     if (!activeToolTargetName) return showAlert("請先輸入股號或載入K線！");
+    const fs = withModules ? window.__financialSummary : null;
+    const lightIcon = { GREEN: '🟢', YELLOW: '🟡', RED: '🔴', GRAY: '⚪' };
+    const moduleText = fs ? `
+【本股財報六模組（app規則計算，請直接判讀，不要重新搜尋財報數字）】
+${fs.modules.map(m => `${lightIcon[m.light]}${m.name}:${m.reason}`).join('\n')}
+總評:${fs.grade || '資料不足'}${fs.pct !== null ? `(${fs.pct}%)` : ''}
+結論:${fs.conclusion}
+風險:${fs.risks.length ? fs.risks.join('；') : '無紅燈'}
+觀察點:${fs.watches.join('；')}` : '';
+    const diagnosisText = withModules
+      ? `\n 6)綜合診斷:結合產業四問、接單B/B值和下面財報六模組,給出基本面分級(A即刻出擊/B戰略觀察/C小型存貨波段)、循環位階、最大風險、接下來要盯哪個數據驗證。產業說法、接單判讀和財報燈號不一致的地方要指出來。${moduleText}`
+      : '';
     const query = `${activeToolTargetName} 主要產業在哪?請附數據來源與日期,查不到就明說不要編造。
  1)產業規模有多大,國外廠及台股有關的有哪些?
  2)接下來這產業的新增需求是否有在加速,且新增的年增需求金額會多少?
  3)受惠的國外廠商/台股的市佔率多少?能吃到多少新增需求金額?而新增的需求金額和目前個股的年營收佔比如何,有沒有受惠很多?
  4)目前此產業有哪些廠有增加資本支出?且這資本支出對台股的受惠程度,或台股也有產能滿載/要增加資本支出的狀況?
- 5)接單與B/B值(接單出貨比):這是領先指標,因為營收反映的是半年前的需求,接單金額和B/B值才能提前看出未來半年營收成長是加速、維持高檔還是放緩。請查這家公司最新法說公布的B/B值(與前一季、去年同期比較)、在手訂單金額、訂單能見度到何時、接單成長率,並判讀:B/B大於1.2且不下滑代表續航力強,1到1.2或高檔下滑代表放緩,小於1代表半年後營收可能降溫。另外說明接單是真實需求還是客戶提前下單鎖配額。若公司法說未揭露B/B值,請明說未揭露,改用合約負債變化當代理指標並註明。最後把接單判讀跟前面新增需求的結論對照,兩者不一致要指出來。`;
+ 5)接單與B/B值(接單出貨比):這是領先指標,因為營收反映的是半年前的需求,接單金額和B/B值才能提前看出未來半年營收成長是加速、維持高檔還是放緩。請查這家公司最新法說公布的B/B值(與前一季、去年同期比較)、在手訂單金額、訂單能見度到何時、接單成長率,並判讀:B/B大於1.2且不下滑代表續航力強,1到1.2或高檔下滑代表放緩,小於1代表半年後營收可能降溫。另外說明接單是真實需求還是客戶提前下單鎖配額。若公司法說未揭露B/B值,請明說未揭露,改用合約負債變化當代理指標並註明。${diagnosisText}`;
     window.open(`https://www.google.com/search?udm=50&q=${encodeURIComponent(query)}`, '_blank');
   };
   // ✨ 把圖片轉 Base64 的小工具
@@ -6191,7 +6203,8 @@ const handleOpenSectorMomentum = async () => {
                 </button>
                 <button onClick={() => setShowInventoryModal(true)} className="w-full bg-slate-800 border border-slate-600 hover:border-pink-500 text-pink-300 py-2.5 rounded-lg font-bold shadow-sm transition-all text-sm text-left px-3 flex items-center gap-2">
                   <span>📊</span> 2. 財報分析
-                </button>                
+                </button>
+                <button onClick={() => handleGoogleAIAnalysis(true)} className="px-3 py-1.5 rounded-lg bg-cyan-900/60 border border-cyan-500 text-cyan-200 text-xs font-bold hover:bg-cyan-800/60"> 🔍 AI 深度診斷（含六模組）</button>
                 <button onClick={() => setShowRevenueModal(true)} className="w-full bg-slate-800 border border-slate-600 hover:border-amber-500 text-amber-300 py-2.5 rounded-lg font-bold shadow-sm transition-all text-sm text-left px-3 flex items-center gap-2">
                   <span>📈</span> 3. 營收觀察
                 </button>
