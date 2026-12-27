@@ -6204,7 +6204,7 @@ const handleOpenSectorMomentum = async () => {
                 <button onClick={() => setShowInventoryModal(true)} className="w-full bg-slate-800 border border-slate-600 hover:border-pink-500 text-pink-300 py-2.5 rounded-lg font-bold shadow-sm transition-all text-sm text-left px-3 flex items-center gap-2">
                   <span>📊</span> 2. 財報分析
                 </button>
-                <button onClick={() => handleGoogleAIAnalysis(true)} className="px-3 py-1.5 rounded-lg bg-cyan-900/60 border border-cyan-500 text-cyan-200 text-xs font-bold hover:bg-cyan-800/60"> 🔍 AI 深度診斷（含六模組）</button>
+                <button onClick={() => handleGoogleAIAnalysis(true)} className="px-3 py-1.5 rounded-lg bg-cyan-900/60 border border-cyan-500 text-cyan-200 text-xs font-bold hover:bg-cyan-800/60"> 🔍 AI財報模組診斷（用法:按股號->按財報分析->再按此診斷）</button>
                 <button onClick={() => setShowRevenueModal(true)} className="w-full bg-slate-800 border border-slate-600 hover:border-amber-500 text-amber-300 py-2.5 rounded-lg font-bold shadow-sm transition-all text-sm text-left px-3 flex items-center gap-2">
                   <span>📈</span> 3. 營收觀察
                 </button>
