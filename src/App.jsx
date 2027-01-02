@@ -7322,7 +7322,7 @@ const TrendChart = ({ data, timeframe, stockName, toggles, showFvgIndicator, set
   const drawMaxPrice = maxPrice * 1.02;
 
   // ✨ 動態抓取畫面上可見的最大成交量，柱狀圖才會漂亮縮放
-  const visibleData = data.slice(Math.max(0, Math.floor(data.length - displayCount - rightOffset)), Math.min(data.length, Math.ceil(data.length - rightOffset)));
+  const visibleData = data.slice(startIdx, endIdx + 1);
   // ✨ 濾掉 null/undefined/NaN，同時把成交量與均量線 (vma) 的可見最大值都納入，再留 10% 上邊距
   const validVols = visibleData.map(d => d?.volume).filter(v => v != null && !isNaN(v) && v >= 0);
   const validVmas = visibleData.flatMap(d => [d?.vma1, d?.vma2, d?.vma3]).filter(v => v != null && !isNaN(v) && v >= 0);
@@ -7335,9 +7335,6 @@ const TrendChart = ({ data, timeframe, stockName, toggles, showFvgIndicator, set
   // ✨ 4. 【核心座標映射轉換】完全接管所有繪圖的 X 座標
   const spacing = (width - paddingLeft - paddingRight) / Math.max(1, displayCount); 
   const candleWidth = Math.max(0.5, spacing * 0.85);
-
-  // 🌟 新增：右側預留的空白 K 棒數量 (供未來畫線預測用)
-  const rightMarginBars = 30; 
 
   const getX = (idx) => {
      // idx 是一開始資料陣列的絕對位置 (0 ~ data.length-1)
