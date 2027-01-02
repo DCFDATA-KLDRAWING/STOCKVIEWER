@@ -7323,7 +7323,10 @@ const TrendChart = ({ data, timeframe, stockName, toggles, showFvgIndicator, set
 
   // ✨ 動態抓取畫面上可見的最大成交量，柱狀圖才會漂亮縮放
   const visibleData = data.slice(Math.max(0, Math.floor(data.length - displayCount - rightOffset)), Math.min(data.length, Math.ceil(data.length - rightOffset)));
-  const realMaxVol = Math.max(...visibleData.map(d => d.volume)) || 100;
+  // ✨ 濾掉 null/undefined/NaN，同時把成交量與均量線 (vma) 的可見最大值都納入，再留 10% 上邊距
+  const validVols = visibleData.map(d => d?.volume).filter(v => v != null && !isNaN(v) && v >= 0);
+  const validVmas = visibleData.flatMap(d => [d?.vma1, d?.vma2, d?.vma3]).filter(v => v != null && !isNaN(v) && v >= 0);
+  const realMaxVol = Math.max(0, ...validVols, ...validVmas) || 100;
   const maxVol = realMaxVol * 1.1;
 
   const getY = (p) => mainHeight - 20 - ((p - minPrice) / (maxPrice - minPrice)) * (mainHeight - 20 - chartPaddingTop);
@@ -10364,7 +10367,9 @@ const evaluateBuyConditionsWithTianji = evaluateBuyConditions;
           <g transform={`translate(0, ${mainHeight})`} clipPath="url(#chartClip)">
             {data.map((d, i) => {
               const x = getX(i); if (x < -100 || x > width + 100) return null;
-              return <rect key={`vol-${i}`} x={x - candleWidth / 2} y={getVolY(d.volume)} width={candleWidth} height={volHeight - getVolY(d.volume)} fill={d.close >= d.open ? '#ef4444' : '#22c55e'} opacity="0.6"/>;
+              if (d.volume == null || isNaN(d.volume)) return null;
+              const y = getVolY(d.volume);
+              return <rect key={`vol-${i}`} x={x - candleWidth / 2} y={y} width={candleWidth} height={Math.max(0, volHeight - y)} fill={d.close >= d.open ? '#ef4444' : '#22c55e'} opacity="0.6"/>;
             })}
             
             {toggles.showVolume && vmaParams?.vma1?.show !== false && <path d={getLinePath(data, 'vma1')} stroke={vmaParams?.vma1?.c || '#f59e0b'} strokeWidth={vmaParams?.vma1?.w || 1.5} fill="none" opacity="0.8"/>}
