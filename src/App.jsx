@@ -7321,6 +7321,11 @@ const TrendChart = ({ data, timeframe, stockName, toggles, showFvgIndicator, set
   const drawMinPrice = minPrice * 0.98;
   const drawMaxPrice = maxPrice * 1.02;
 
+  // ✨ 動態抓取畫面上可見的最大成交量，柱狀圖才會漂亮縮放（含 rightMarginBars = 30 偏移）
+  const rightMarginBars = 30;
+  const startIdx = Math.max(0, Math.floor(data.length - displayCount - rightOffset + rightMarginBars));
+  const endIdx = Math.min(data.length - 1, Math.ceil(data.length - 1 - rightOffset + rightMarginBars));
+
   // ✨ 動態抓取畫面上可見的最大成交量，柱狀圖才會漂亮縮放
   const visibleData = data.slice(startIdx, endIdx + 1);
   // ✨ 濾掉 null/undefined/NaN，同時把成交量與均量線 (vma) 的可見最大值都納入，再留 10% 上邊距
